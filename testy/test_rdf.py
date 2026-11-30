@@ -1,13 +1,5 @@
-"""Converter smoke test: every reference model and every valid test sentence converts to RDF without an error.
-
-A valid sentence must be readable (the 4th column of testy/vety_platne.txt is the sentence), must convert without
-an exception and must give at least one triple of its own besides the sentence node. The converter catches an
-exception per sentence and marks the sentence opm:unconverted (validate.py reports it as INTERNAL); here every such
-mark is an error.
-
-Ontology: every opm: class and property that the converter writes for the references, the valid
-sentences and the models of testy/vety_neplatne.txt, and every one the shapes of opmvalid/tvary.ttl use, is
-declared in opmvalid/ontologie.ttl.
+"""Converter test: every reference model and every valid sentence converts to RDF without an error, and every opm:
+term the converter writes or the shapes use is declared in opmvalid/ontologie.ttl.
 
 Usage (in the repository root): python testy/test_rdf.py
 """

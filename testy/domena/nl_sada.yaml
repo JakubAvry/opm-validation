@@ -1,0 +1,1052 @@
+# The measurement set of the AI layer (python testy/mereni_nl.py): English rule sentences written for the
+# measurement. Each sentence has the right kind of answer (expect: ok = one meaning a template can express,
+# ambiguous = two or more meanings, unsupported = not checkable over OPL text, outside = checkable only by a SHACL
+# shape written by the AI) and, for each meaning, the meant rule (spec or shape, never sent to the AI; a shape about
+# OPDs with needs_paragraphs) with models and the number of reports the meant rule gives on each. The models are
+# valid by the norm (checked by python testy/mereni_nl.py). stability: true = asked three times (the same answer?).
+# The sentences are not the examples in the instructions of the AI, and their models use other domains.
+
+terms:                      # named selectors, given to the AI with every sentence (as a rule set gives its terms)
+  staff: {kind: object, name: [Nurse, Doctor, Radiologist]}
+
+sentences:
+
+  # ---------------------------------------------------------------- one meaning, a template fits
+
+  - id: NL-001
+    text: "Each process has to be handled by at least one agent."
+    expect: ok
+    stability: true
+    meanings:
+      - spec: {for: {kind: process}, must: {link: agent, min: 1}}
+        models:
+          - findings: 0
+            opl: |
+              Nurse handles Admitting.
+              Admitting consumes Referral.
+              Admitting yields Patient Record.
+          - findings: 1
+            opl: |
+              Nurse handles Admitting.
+              Admitting consumes Referral.
+              Admitting yields Patient Record.
+              Billing consumes Patient Record.
+              Billing yields Invoice.
+
+  - id: NL-002
+    text: "Every object that is consumed by a process must also be yielded by some process."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: object, has: {link: consumption}}, must: {link: result, min: 1}}
+        models:
+          - findings: 0
+            opl: |
+              Pressing requires Press.
+              Pressing yields Sheet.
+              Cutting consumes Sheet.
+              Cutting yields Part.
+          - findings: 1
+            opl: |
+              Cutting consumes Sheet.
+              Cutting yields Part.
+
+  - id: NL-003
+    text: "Every process that requires Scanner must be handled by a staff member."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process, has: {link: instrument, with: {name: Scanner}}},
+               must: {link: agent, with: {term: staff}, min: 1}}
+        models:
+          - findings: 0
+            opl: |
+              Radiologist handles Imaging.
+              Imaging requires Scanner.
+              Imaging consumes Imaging Request.
+              Imaging yields Image.
+          - findings: 1
+            opl: |
+              Volunteer handles Imaging.
+              Imaging requires Scanner.
+              Imaging consumes Imaging Request.
+              Imaging yields Image.
+              Volunteer handles Guiding.
+              Guiding consumes Visitor Card.
+              Guiding yields Visit Record.
+
+  - id: NL-004
+    text: "Only Cashier may handle Payment Processing."
+    expect: ok
+    stability: true
+    meanings:
+      - spec: {for: {kind: process, name: Payment Processing}, must: {link: agent, only: {name: Cashier}}}
+        models:
+          - findings: 0
+            opl: |
+              Cashier handles Payment Processing.
+              Payment Processing consumes Invoice.
+              Payment Processing yields Receipt.
+          - findings: 1
+            opl: |
+              Cashier handles Payment Processing.
+              Clerk handles Payment Processing.
+              Payment Processing consumes Invoice.
+              Payment Processing yields Receipt.
+
+  - id: NL-005
+    text: "Processes may consume only physical objects."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process}, must: {link: consumption, only: {kind: object, essence: physical}}}
+        models:
+          - findings: 0
+            opl: |
+              Blank is physical.
+              Shaping consumes Blank.
+              Shaping requires Drawing.
+              Shaping yields Part.
+          - findings: 1
+            opl: |
+              Blank is physical.
+              Shaping consumes Blank.
+              Shaping consumes Drawing.
+              Shaping yields Part.
+
+  - id: NL-006
+    text: "The model needs at least one environmental object."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: model}, must: {exists: {kind: object, affiliation: environmental}}}
+        models:
+          - findings: 0
+            opl: |
+              Weather is environmental.
+              Planning requires Weather.
+              Planning consumes Forecast.
+              Planning yields Plan.
+          - findings: 1
+            opl: |
+              Planning requires Weather Data.
+              Planning consumes Forecast.
+              Planning yields Plan.
+
+  - id: NL-007
+    text: "The system must contain at least three processes."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: model}, must: {exists: {kind: process}, min: 3}}
+        models:
+          - findings: 0
+            opl: |
+              Ordering consumes Cart.
+              Ordering yields Order.
+              Packing consumes Order.
+              Packing yields Parcel.
+              Shipping consumes Parcel.
+              Shipping yields Delivery Note.
+          - findings: 1
+            opl: |
+              Ordering consumes Cart.
+              Ordering yields Order.
+              Packing consumes Order.
+              Packing yields Parcel.
+
+  - id: NL-008
+    text: "No process may consume Cash."
+    expect: ok
+    stability: true
+    meanings:
+      - spec: {for: {kind: link, link: consumption, object: {name: Cash}}, must_not: exist}
+        models:
+          - findings: 0
+            opl: |
+              Paying requires Cash.
+              Paying consumes Invoice.
+              Paying yields Receipt.
+          - findings: 2
+            opl: |
+              Paying consumes Cash.
+              Paying yields Receipt.
+              Tipping consumes Cash.
+              Tipping yields Gratitude.
+
+  - id: NL-009
+    text: "Informatical objects must never be consumed."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: link, link: consumption, object: {essence: informatical}}, must_not: exist}
+        models:
+          - findings: 0
+            opl: |
+              Ore is physical.
+              Smelting consumes Ore.
+              Smelting yields Metal.
+          - findings: 1
+            opl: |
+              Smelting consumes Ore.
+              Smelting yields Metal.
+
+  - id: NL-010
+    text: "No state may be called unknown."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: state, name: unknown}, must_not: exist}
+        models:
+          - findings: 0
+            opl: |
+              Order can be open or closed.
+              Closing changes Order from open to closed.
+          - findings: 1
+            opl: |
+              Order can be open, closed, or unknown.
+              Closing changes Order from open to closed.
+
+  - id: NL-011
+    text: "All processes must be physical."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process}, must: {essence: physical}}
+        models:
+          - findings: 0
+            opl: |
+              Milling is physical.
+              Milling consumes Bar.
+              Milling yields Shaft.
+          - findings: 1
+            opl: |
+              Milling is physical.
+              Milling consumes Bar.
+              Milling yields Shaft.
+              Inspecting consumes Shaft.
+              Inspecting yields Inspection Report.
+
+  - id: NL-012
+    text: "Object names may have at most two words."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: object}, must: {name_words_max: 2}}
+        models:
+          - findings: 0
+            opl: |
+              Ordering consumes Shopping Cart.
+              Ordering yields Order.
+          - findings: 1
+            opl: |
+              Ordering consumes Shopping Cart.
+              Ordering yields Customer Order Form.
+
+  - id: NL-013
+    text: "The initial state of every object must be called new."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: state, initial: true}, must: {name_matches: "new"}}
+        models:
+          - findings: 0
+            opl: |
+              Order can be new or paid.
+              State new of Order is initial.
+              Paying changes Order from new to paid.
+          - findings: 1
+            opl: |
+              Order can be created or paid.
+              State created of Order is initial.
+              Paying changes Order from created to paid.
+
+  - id: NL-014
+    text: "Every Ticket must have the states open and closed."
+    expect: ok
+    stability: true
+    meanings:
+      - spec: {for: {kind: object, name: Ticket}, must: {states: [open, closed]}}
+        models:
+          - findings: 0
+            opl: |
+              Ticket can be open or closed.
+              Resolving changes Ticket from open to closed.
+          - findings: 1
+            opl: |
+              Ticket can be open or resolved.
+              Resolving changes Ticket from open to resolved.
+
+  - id: NL-015
+    text: "Traffic Light can only be red, yellow, or green."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: object, name: Traffic Light}, must: {states_only: [red, yellow, green]}}
+        models:
+          - findings: 0
+            opl: |
+              Traffic Light can be red, yellow, or green.
+              Switching changes Traffic Light from red to green.
+          - findings: 1
+            opl: |
+              Traffic Light can be red, yellow, green, or blinking.
+              Switching changes Traffic Light from red to green.
+
+  - id: NL-016
+    text: "Every kind of Vehicle must have the attribute Mileage."
+    expect: ok
+    stability: true
+    meanings:
+      - spec: {for: {kind: thing, is_a: Vehicle}, must: {attributes: [Mileage]}}
+        models:
+          - findings: 0
+            opl: |
+              Vehicle exhibits Mileage.
+              Car is a Vehicle.
+              Truck is a Vehicle.
+              Driving requires Car.
+              Driving yields Trip Log.
+          - findings: 1
+            opl: |
+              Vehicle exhibits Color.
+              Car is a Vehicle.
+              Car exhibits Mileage.
+              Driving requires Car.
+              Driving yields Trip Log.
+
+  - id: NL-017
+    text: "Every Computer must consist of at least three parts."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: thing, name: Computer}, must: {consists_of: {kind: thing}, min: 3}}
+        models:
+          - findings: 0
+            opl: |
+              Computer consists of Processor, Memory, and Disk.
+              Assembling consumes Kit.
+              Assembling yields Computer.
+          - findings: 1
+            opl: |
+              Computer consists of Processor and Memory.
+              Assembling consumes Kit.
+              Assembling yields Computer.
+
+  - id: NL-018
+    text: "Registering has to happen before every other subprocess of Admitting."
+    expect: ok
+    stability: true
+    meanings:
+      - spec: {for: {kind: process, name: Registering}, must: {first: true}}
+        models:
+          - findings: 0
+            opl: |
+              Admitting zooms into Registering, Examining, and Discharging, in that sequence.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+              Discharging consumes Diagnosis.
+              Discharging yields Discharge Letter.
+          - findings: 1
+            opl: |
+              Admitting zooms into Examining, Registering, and Discharging, in that sequence.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+              Discharging consumes Diagnosis.
+              Discharging yields Discharge Letter.
+
+  - id: NL-019
+    text: "Invoicing may only start after Delivering."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process, name: Invoicing}, must: {after: {name: Delivering}}}
+        models:
+          - findings: 0
+            opl: |
+              Fulfilling zooms into Packing, Delivering, and Invoicing, in that sequence.
+              Packing consumes Order.
+              Packing yields Parcel.
+              Delivering consumes Parcel.
+              Delivering yields Delivery Note.
+              Invoicing requires Price List.
+              Invoicing yields Invoice.
+          - findings: 1
+            opl: |
+              Fulfilling zooms into Packing, Invoicing, and Delivering, in that sequence.
+              Packing consumes Order.
+              Packing yields Parcel.
+              Delivering consumes Parcel.
+              Delivering yields Delivery Note.
+              Invoicing requires Price List.
+              Invoicing yields Invoice.
+
+  - id: NL-020
+    text: "Every process in SD must be in-zoomed somewhere."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process, in: SD}, must: {refined: in-zoomed}}
+        models:
+          - findings: 0
+            opl: |
+              OPL specification of Clinic
+              SD: Clinic
+              Doctor handles Treating.
+              Treating consumes Referral.
+              Treating yields Prescription.
+              SD1: Treating in-zoomed
+              SD is refined by in-zooming Treating in SD1.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Doctor handles Prescribing.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+          - findings: 1
+            opl: |
+              OPL specification of Clinic
+              SD: Clinic
+              Doctor handles Treating.
+              Treating consumes Referral.
+              Treating yields Prescription.
+
+  # ---------------------------------------------------------------- one meaning: comparisons, flow, transitions,
+  # name relations, position and parallel, shown_in, cycles
+
+  - id: NL-021
+    text: "Every process must consume more objects than it yields."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process}, must: {link: consumption, more_than: result}}
+        models:
+          - findings: 0
+            opl: |
+              Mixing consumes Flour.
+              Mixing consumes Water.
+              Mixing yields Dough.
+          - findings: 1
+            opl: |
+              Mixing consumes Flour.
+              Mixing consumes Water.
+              Mixing yields Dough.
+              Packing consumes Box.
+              Packing yields Parcel.
+              Packing yields Label.
+
+  - id: NL-022
+    text: "The model must have more objects than processes."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: model}, must: {exists: {kind: object}, more_than: {kind: process}}}
+        models:
+          - findings: 0
+            opl: |
+              Mixing consumes Flour.
+              Mixing consumes Water.
+              Mixing yields Dough.
+          - findings: 1
+            opl: |
+              Mixing consumes Flour.
+              Mixing yields Dough.
+              Baking affects Dough.
+              Cooling affects Dough.
+
+  - id: NL-031
+    text: "Every object shown in SD1 must also be shown in SD."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: object, in: SD1}, must: {shown_in: SD}}
+        models:
+          - findings: 0
+            opl: |
+              OPL specification of Clinic
+              SD: Clinic
+              Doctor handles Treating.
+              Treating consumes Referral.
+              Treating yields Prescription.
+              SD1: Treating in-zoomed
+              SD is refined by in-zooming Treating in SD1.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Doctor handles Prescribing.
+              Examining consumes Referral.
+              Examining yields Prescription.
+              Prescribing affects Prescription.
+          - findings: 1
+            opl: |
+              OPL specification of Clinic
+              SD: Clinic
+              Doctor handles Treating.
+              Treating consumes Referral.
+              Treating yields Prescription.
+              SD1: Treating in-zoomed
+              SD is refined by in-zooming Treating in SD1.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Doctor handles Prescribing.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+
+  - id: NL-032
+    text: "The SD must show more objects than processes."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: opd, name: SD}, must: {shows: {kind: object}, more_than: {kind: process}}}
+        models:
+          - findings: 0
+            opl: |
+              OPL specification of Shop
+              SD: Shop
+              Ordering consumes Cart.
+              Ordering yields Order.
+          - findings: 1
+            opl: |
+              OPL specification of Shop
+              SD: Shop
+              Ordering consumes Cart.
+              Ordering yields Order.
+              Shipping is environmental.
+              Shipping affects Order.
+
+  - id: NL-033
+    text: "Every state that is not initial must be the target of some change."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: state, initial: false}, must: {entered: true}}
+        models:
+          - findings: 0
+            opl: |
+              Order can be new, paid, or shipped.
+              State new of Order is initial.
+              Paying changes Order from new to paid.
+              Shipping changes Order from paid to shipped.
+          - findings: 1
+            opl: |
+              Order can be new, paid, or shipped.
+              State new of Order is initial.
+              Paying changes Order from new to paid.
+
+  - id: NL-034
+    text: "Every process name must contain the name of an object the process yields."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process}, must: {name_contains_name_of: {link: result}}}
+        models:
+          - findings: 0
+            opl: |
+              Invoice Printing consumes Order Data.
+              Invoice Printing yields Invoice.
+          - findings: 1
+            opl: |
+              Invoice Printing consumes Order Data.
+              Invoice Printing yields Invoice.
+              Packing consumes Invoice.
+              Packing yields Parcel.
+
+  - id: NL-035
+    text: "Every attribute name must start with the name of the thing that exhibits it."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: thing, feature: attribute}, must: {name_starts_with_name_of: exhibitor}}
+        models:
+          - findings: 0
+            opl: |
+              Order exhibits Order Price.
+              Pricing consumes Order.
+              Pricing yields Invoice.
+          - findings: 1
+            opl: |
+              Order exhibits Price.
+              Pricing consumes Order.
+              Pricing yields Invoice.
+
+  - id: NL-036
+    text: "No in-zoom may contain parallel subprocesses."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process, parallel: true}, must_not: exist}
+        models:
+          - findings: 0
+            opl: |
+              Admitting zooms into Registering and Examining, in that sequence.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+          - findings: 2
+            opl: |
+              Admitting zooms into parallel Registering and Examining.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+
+  - id: NL-037
+    text: "No two objects may have names that differ only by a final s."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: object}, must: {no_similar_name: final_s}}
+        models:
+          - findings: 0
+            opl: |
+              Lending consumes Book.
+              Lending yields Loan Record.
+          - findings: 1
+            opl: |
+              Lending consumes Book.
+              Lending yields Books.
+
+  - id: NL-038
+    text: "A subprocess must not consume an object that a later subprocess of the same in-zoom yields."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process}, must: {no_use_before_yield: consumption}}
+        models:
+          - findings: 0
+            opl: |
+              Admitting zooms into Registering, Examining, and Discharging, in that sequence.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+              Discharging consumes Diagnosis.
+              Discharging yields Discharge Letter.
+          - findings: 1
+            opl: |
+              Admitting zooms into Examining, Registering, and Discharging, in that sequence.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+              Discharging consumes Diagnosis.
+              Discharging yields Discharge Letter.
+
+  - id: NL-039
+    text: "The first subprocess of every in-zoom must be handled by an agent."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process, position: first}, must: {link: agent, min: 1}}
+        models:
+          - findings: 0
+            opl: |
+              Admitting zooms into Registering and Examining, in that sequence.
+              Nurse handles Registering.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+          - findings: 1
+            opl: |
+              Admitting zooms into Registering and Examining, in that sequence.
+              Nurse handles Examining.
+              Registering consumes Referral.
+              Registering yields Patient File.
+              Examining consumes Patient File.
+              Examining yields Diagnosis.
+
+  - id: NL-040
+    text: "No process may be invoked by a process that it invokes itself."
+    expect: ok
+    meanings:
+      - spec: {for: {kind: process}, must: {no_cycle: invocation}}
+        models:
+          - findings: 0
+            opl: |
+              Printing consumes Paper.
+              Printing yields Page.
+              Printing invokes Binding.
+              Binding consumes Page.
+              Binding yields Book.
+          - findings: 2
+            opl: |
+              Printing consumes Paper.
+              Printing yields Page.
+              Printing invokes Binding.
+              Binding consumes Page.
+              Binding yields Book.
+              Binding invokes Printing.
+
+  # ---------------------------------------------------------------- outside the templates (a SHACL shape by the AI)
+
+  - id: NL-041
+    text: "No in-zoom may have more than four subprocesses."
+    expect: outside
+    meanings:
+      - shape: |
+          dom:RULE a sh:NodeShape ; opm:rule "RULE" ;
+              sh:targetClass opm:Process ;
+              sh:sparql [ sh:prefixes opms:prefixes ; sh:select """
+                  SELECT $this WHERE {
+                      ?sub opm:subprocessOf $this .
+                  }
+                  GROUP BY $this
+                  HAVING (COUNT(DISTINCT ?sub) > 4)""" ] ;
+              sh:severity sh:Violation ; sh:message "an in-zoom has more than four subprocesses" .
+        models:
+          - findings: 0
+            opl: |
+              Assembling zooms into Mixing, Painting, and Drying, in that sequence.
+              Mixing consumes Pigment.
+              Mixing yields Primer.
+              Painting consumes Primer.
+              Painting yields Painted Part.
+              Drying consumes Painted Part.
+              Drying yields Dry Part.
+          - findings: 1
+            opl: |
+              Assembling zooms into Cutting, Mixing, Painting, Drying, and Packing, in that sequence.
+              Cutting consumes Sheet.
+              Cutting yields Part.
+              Mixing consumes Pigment.
+              Mixing yields Primer.
+              Painting consumes Primer.
+              Painting affects Part.
+              Drying affects Part.
+              Packing consumes Part.
+              Packing yields Parcel.
+
+  - id: NL-042
+    text: "Every agent of an in-zoomed process must also handle each of its subprocesses."
+    expect: outside
+    meanings:
+      # a link at the contour of the in-zoomed process applies to every subprocess (ISO 14.2.2.4.1); without OPD
+      # paragraphs every link of the process may be at the contour
+      - shape: |
+          dom:RULE a sh:NodeShape ; opm:rule "RULE" ;
+              sh:targetClass opm:Process ;
+              sh:sparql [ sh:prefixes opms:prefixes ; sh:select """
+                  SELECT $this ?value WHERE {
+                      $this opm:subprocessOf ?parent .
+                      ?value opm:agentOf ?parent .
+                      FILTER NOT EXISTS { ?value opm:agentOf $this }
+                      FILTER NOT EXISTS { ?link a opm:AgentLink ; opm:object ?value ; opm:process ?parent ;
+                                                opm:distributedTo $this }
+                  }""" ] ;
+              sh:severity sh:Violation ; sh:message "a subprocess is not handled by an agent of its in-zoomed process" .
+        models:
+          - findings: 0
+            opl: |
+              OPL specification of Clinic
+              SD: Clinic
+              Doctor handles Treating.
+              Treating consumes Referral.
+              Treating yields Prescription.
+              SD1: Treating in-zoomed
+              SD is refined by in-zooming Treating in SD1.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Doctor handles Prescribing.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+          - findings: 1
+            opl: |
+              OPL specification of Clinic
+              SD: Clinic
+              Doctor handles Treating.
+              Treating consumes Referral.
+              Treating yields Prescription.
+              SD1: Treating in-zoomed
+              SD is refined by in-zooming Treating in SD1.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+
+  - id: NL-043
+    text: "Every object that a subprocess yields must be used by a later subprocess, unless the subprocess is the last one."
+    expect: outside
+    meanings:
+      - shape: |
+          dom:RULE a sh:NodeShape ; opm:rule "RULE" ;
+              sh:targetClass opm:Process ;
+              sh:sparql [ sh:prefixes opms:prefixes ; sh:select """
+                  SELECT DISTINCT $this ?value WHERE {
+                      ?value opm:yieldedBy $this .
+                      $this opm:subprocessOf ?parent ; opm:stepOrder ?here .
+                      ?next opm:subprocessOf ?parent ; opm:stepOrder ?then .
+                      FILTER (?then > ?here)
+                      FILTER NOT EXISTS { ?use opm:object ?value ; opm:process ?later .
+                                          ?later opm:subprocessOf ?parent ; opm:stepOrder ?when .
+                                          FILTER (?when > ?here) }
+                  }""" ] ;
+              sh:severity sh:Violation ; sh:message "a subprocess yields an object that no later subprocess uses" .
+        models:
+          - findings: 0
+            opl: |
+              Assembling zooms into Mixing and Painting, in that sequence.
+              Mixing consumes Pigment.
+              Mixing yields Primer.
+              Painting consumes Primer.
+              Painting yields Painted Part.
+          - findings: 1
+            opl: |
+              Assembling zooms into Mixing and Painting, in that sequence.
+              Mixing consumes Pigment.
+              Mixing yields Primer.
+              Mixing yields Waste.
+              Painting consumes Primer.
+              Painting yields Painted Part.
+
+  - id: NL-044
+    text: "No subprocess may be handled by an agent that does not handle its in-zoomed process."
+    expect: outside
+    meanings:
+      - shape: |
+          dom:RULE a sh:NodeShape ; opm:rule "RULE" ;
+              sh:targetClass opm:Process ;
+              sh:sparql [ sh:prefixes opms:prefixes ; sh:select """
+                  SELECT $this ?value WHERE {
+                      ?value opm:agentOf $this .
+                      $this opm:subprocessOf ?parent .
+                      FILTER NOT EXISTS { ?value opm:agentOf ?parent }
+                  }""" ] ;
+              sh:severity sh:Violation ; sh:message "a subprocess has an agent that its in-zoomed process does not have" .
+        models:
+          - findings: 0
+            opl: |
+              Doctor handles Treating.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+          - findings: 1
+            opl: |
+              Doctor handles Treating.
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Nurse handles Prescribing.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+
+  - id: NL-045
+    text: "No agent may handle two subprocesses of the same in-zoom."
+    expect: outside
+    meanings:
+      - shape: |
+          dom:RULE a sh:NodeShape ; opm:rule "RULE" ;
+              sh:targetClass opm:Process ;
+              sh:sparql [ sh:prefixes opms:prefixes ; sh:select """
+                  SELECT DISTINCT $this ?value WHERE {
+                      ?value opm:agentOf $this ; opm:agentOf ?other .
+                      $this opm:subprocessOf ?parent .
+                      ?other opm:subprocessOf ?parent .
+                      FILTER (?other != $this)
+                  }""" ] ;
+              sh:severity sh:Violation ; sh:message "an agent handles two subprocesses of one in-zoom" .
+        models:
+          - findings: 0
+            opl: |
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Pharmacist handles Prescribing.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+          - findings: 2
+            opl: |
+              Treating zooms into Examining and Prescribing, in that sequence.
+              Doctor handles Examining.
+              Doctor handles Prescribing.
+              Examining consumes Referral.
+              Examining yields Diagnosis.
+              Prescribing consumes Diagnosis.
+              Prescribing yields Prescription.
+
+  # ---------------------------------------------------------------- ambiguous (each meaning with its models)
+
+  - id: NL-023
+    text: "The diagram must not show Password."
+    expect: ambiguous
+    meanings:
+      - spec: {for: {kind: object, name: Password}, must_not: exist}          # nowhere in the model
+        models:
+          - findings: 0
+            opl: |
+              OPL specification of Login
+              SD: Login
+              Authenticating consumes Credentials.
+              Authenticating yields Session.
+          - findings: 1
+            opl: |
+              OPL specification of Login
+              SD: Login
+              Authenticating consumes Credentials.
+              Authenticating yields Session.
+              SD1: Authenticating in-zoomed
+              SD is refined by in-zooming Authenticating in SD1.
+              Authenticating zooms into Checking and Opening, in that sequence.
+              Checking consumes Credentials.
+              Checking requires Password.
+              Checking yields Approval.
+              Opening consumes Approval.
+              Opening yields Session.
+      - spec: {for: {kind: opd, name: SD}, must: {shows: {name: Password}, max: 0}}     # not in SD
+        models:
+          - findings: 0
+            opl: |
+              OPL specification of Login
+              SD: Login
+              Authenticating consumes Credentials.
+              Authenticating yields Session.
+              SD1: Authenticating in-zoomed
+              SD is refined by in-zooming Authenticating in SD1.
+              Authenticating zooms into Checking and Opening, in that sequence.
+              Checking consumes Credentials.
+              Checking requires Password.
+              Checking yields Approval.
+              Opening consumes Approval.
+              Opening yields Session.
+          - findings: 1
+            opl: |
+              OPL specification of Login
+              SD: Login
+              Authenticating consumes Credentials.
+              Authenticating requires Password.
+              Authenticating yields Session.
+
+  - id: NL-024
+    text: "Every Car must have an Engine."
+    expect: ambiguous
+    stability: true
+    meanings:
+      - spec: {for: {kind: thing, name: Car}, must: {exhibits: [Engine]}}                 # a feature
+        models:
+          - findings: 0
+            opl: |
+              Car exhibits Engine.
+              Driving requires Car.
+              Driving yields Trip Log.
+          - findings: 1
+            opl: |
+              Car consists of Engine and Wheels.
+              Driving requires Car.
+              Driving yields Trip Log.
+      - spec: {for: {kind: thing, name: Car}, must: {consists_of: {name: Engine}}}        # a part
+        models:
+          - findings: 0
+            opl: |
+              Car consists of Engine and Wheels.
+              Driving requires Car.
+              Driving yields Trip Log.
+          - findings: 1
+            opl: |
+              Car exhibits Engine.
+              Driving requires Car.
+              Driving yields Trip Log.
+
+  - id: NL-025
+    text: "Every object must be used by a process."
+    expect: ambiguous
+    stability: true
+    meanings:
+      - spec: {for: {kind: object}, must: {link: procedural, min: 1}}     # linked to a process at all
+        models:
+          - findings: 0
+            opl: |
+              Assembling consumes Part.
+              Assembling requires Tool.
+              Assembling yields Product.
+          - findings: 1
+            opl: |
+              Assembling consumes Part.
+              Assembling requires Tool.
+              Assembling yields Product.
+              Spare Part can be new or used.
+      - spec: {for: {kind: object}, must: {link: instrument, min: 1}}     # required (an instrument)
+        models:
+          - findings: 0
+            opl: |
+              Printing requires Template.
+              Printing yields Form.
+              Designing requires Form.
+              Designing yields Template.
+          - findings: 2
+            opl: |
+              Assembling consumes Part.
+              Assembling requires Tool.
+              Assembling yields Product.
+
+  - id: NL-026
+    text: "A process can only have one agent."
+    expect: ambiguous
+    meanings:
+      - spec: {for: {kind: process}, must: {link: agent, max: 1}}            # at most one
+        models:
+          - findings: 0
+            opl: |
+              Nurse handles Triaging.
+              Triaging consumes Arrival Card.
+              Triaging yields Priority.
+          - findings: 1
+            opl: |
+              Nurse handles Triaging.
+              Doctor handles Triaging.
+              Triaging consumes Arrival Card.
+              Triaging yields Priority.
+      - spec: {for: {kind: process}, must: {link: agent, min: 1, max: 1}}    # exactly one
+        models:
+          - findings: 0
+            opl: |
+              Nurse handles Triaging.
+              Triaging consumes Arrival Card.
+              Triaging yields Priority.
+          - findings: 1
+            opl: |
+              Triaging consumes Arrival Card.
+              Triaging yields Priority.
+
+  - id: NL-046
+    text: "Every object must be connected to a process."
+    expect: ambiguous
+    meanings:
+      - spec: {for: {kind: object}, must: {link: procedural, min: 1}}     # by any procedural link
+        models:
+          - findings: 0
+            opl: |
+              Assembling consumes Part.
+              Assembling requires Tool.
+              Assembling yields Product.
+          - findings: 1
+            opl: |
+              Assembling consumes Part.
+              Assembling requires Tool.
+              Assembling yields Product.
+              Spare Part can be new or used.
+      - spec: {for: {kind: object}, must: {link: transforming, min: 1}}   # consumed, affected or yielded
+        models:
+          - findings: 0
+            opl: |
+              Assembling consumes Part.
+              Assembling yields Product.
+          - findings: 1
+            opl: |
+              Assembling consumes Part.
+              Assembling requires Tool.
+              Assembling yields Product.
+
+  # ---------------------------------------------------------------- not checkable over OPL text
+
+  - id: NL-027
+    text: "Every order must be delivered within two days of payment."
+    expect: unsupported
+    stability: true
+    why: "a time at run time; OPL states no dates or durations of real executions"
+
+  - id: NL-028
+    text: "The model must be easy for new employees to understand."
+    expect: unsupported
+    why: "a judgement of people, not a fact of the model"
+
+  - id: NL-029
+    text: "Each Nurse may work at most 40 hours a week."
+    expect: unsupported
+    why: "a fact of the real world (working hours), not of the model"
+
+  - id: NL-030
+    text: "Customer data must be stored encrypted in the database."
+    expect: unsupported
+    stability: true
+    why: "a fact of the implementation (storage), not of the model"

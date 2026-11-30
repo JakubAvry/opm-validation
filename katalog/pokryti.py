@@ -1,16 +1,9 @@
-"""Pokrytí normy katalogem: každé „shall“ a „should“ v ISO 19450 musí mít v katalogu záznam.
+"""Pokrytí normy katalogem: každé „shall“ a „should“ ISO 19450 má v katalogu záznam.
 
-Spočítá slova shall / should v textu normy po článcích a porovná je s poli `covers` záznamů v katalog/pravidla.yaml.
-Vypíše tabulku po článcích a rozpad záznamů podle kategorie a způsobu kontroly.
+Text normy po stranách (iso/sNNN.txt) není součástí repozitáře; vytvoří ho katalog/iso_text.py, jinou cestu dá
+--iso nebo OPM_ISO_PAGES. Bez něj skript kontrolu přeskočí (kód 0).
 
-Text normy (ISO 19450:2024 po stranách PDF, soubory sNNN.txt) není součástí repozitáře: čte se ze složky iso/
-(v .gitignore; vytvoří ji katalog/iso_text.py z PDF normy), jinou cestu zadá volba --iso nebo proměnná OPM_ISO_PAGES. Bez textu normy skript napíše, že
-kontrolu přeskakuje, a skončí kódem 0.
-
-Použití:
-  python katalog/pokryti.py 9.1          články začínající 9.1
-  python katalog/pokryti.py              celá norma (přehled: kolik článků je hotových)
-  --iso <složka strany/>                 text normy po stranách
+  python katalog/pokryti.py [9.1]   články začínající 9.1, bez argumentu celá norma
 """
 from __future__ import annotations
 

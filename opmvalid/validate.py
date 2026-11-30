@@ -1,11 +1,7 @@
-"""Validation of OPL text: parse (syntax), convert to RDF, run the SHACL shapes, and report why and where.
+"""Validation: parse -> RDF -> SHACL (the shapes of the norm and of the domain rule sets in one pass) -> report.
 
-Report entries: code (catalogue id), severity E / W / I, line, column, sentence, message,
-ISO clause, hint. Messages and hints come from the catalogue (katalog/pravidla.yaml); the SHACL engine only finds
-the focus. One cause gives one entry: link-kind errors caused by a thing used both as object and process are
-reported once, by OPM-7-009.
-
-Profiles: "iso" (default; shapes iso + both; OPCloud wordings reported as I) and "opcloud" (shapes opcloud + both).
+Each entry: code, severity E / W / I, line, column, sentence, message, ISO clause, hint; the texts come from the
+catalogue (katalog/pravidla.yaml). One cause gives one entry.
 """
 from __future__ import annotations
 
@@ -18,8 +14,26 @@ from pathlib import Path
 import yaml
 from pyshacl import validate as shacl_validate
 from rdflib import RDF, BNode, Graph, Literal, Namespace
+from rdflib.plugins.sparql import processor as sparql_processor
 
-from . import config, parser, rdf, syntax
+from . import VERSION, config, domena, parser, rdf, syntax
+
+
+@lru_cache(maxsize=4096)
+def prepared(text: str, base, namespaces: tuple):
+    """A SPARQL query parsed and translated once: pySHACL asks the same query for every focus node, and rdflib
+    would parse it again each time (about a third of the time of a check). The evaluation is unchanged."""
+    return sparql_processor.translateQuery(sparql_processor.parseQuery(text), base, dict(namespaces))
+
+
+def cached_query(self, strOrQuery, initBindings=None, initNs=None, base=None, DEBUG=False):
+    """SPARQLProcessor.query of rdflib with the parsed query kept (prepared)."""
+    if isinstance(strOrQuery, str):
+        strOrQuery = prepared(strOrQuery, base, tuple(sorted((initNs or {}).items())))
+    return sparql_processor.evalQuery(self.graph, strOrQuery, initBindings, base)
+
+
+sparql_processor.SPARQLProcessor.query = cached_query
 
 OPM = Namespace(config.OPM_NS)
 SH = Namespace("http://www.w3.org/ns/shacl#")
@@ -30,8 +44,8 @@ KIND_RULES = {"OPM-9-001", "OPM-9-021", "OPM-9-087", "OPM-10-001"}
 PARAGRAPH_RULES = {"OPM-14-051", "OPM-14-061", "OPM-14-062", "OPM-14-067", "OPM-14-068", "OPM-14-069",
                    "OPM-14-086", "OPM-14-091", "OPM-14-094", "OPM-B-002"}
 # rules about a missing fact: the fact may be in a sentence the grammar could not read
-ABSENCE_RULES = {"OPM-8-002", "OPM-8-008", "OPM-8-010", "OPM-9-036", "OPM-10-050", "OPM-13-001", "OPM-14-062",
-                 "OPM-14-094"}
+ABSENCE_RULES = {"OPM-8-002", "OPM-8-008", "OPM-8-010", "OPM-9-036", "OPM-10-050", "OPM-13-001", "OPM-14-036",
+                 "OPM-14-039", "OPM-14-062", "OPM-14-094"}
 INTERNAL_HINT = "This is a defect of the validator, not of the model; please report the sentence."
 
 
@@ -45,6 +59,7 @@ class Entry:
     message: str
     iso: str | None = None
     hint: str | None = None
+    domain: str | None = None          # the domain rule set of the entry; None = the norm or the validator
 
 
 @lru_cache(maxsize=1)
@@ -73,7 +88,29 @@ def shapes(profile: str) -> tuple:
     return g, onto, rule_of
 
 
-PROCEDURAL = {OPM.ConsumptionLink: "consumption", OPM.ResultLink: "result", OPM.EffectLink: "effect",
+_MERGED: dict = {}
+
+
+def shapes_for(profile: str, sets: list) -> tuple:
+    """The shapes of the norm for the profile with the shapes of the domain rule sets added (one graph); without a
+    set exactly shapes(profile). Kept by the profile and the file and change time of each set."""
+    if not sets:
+        return shapes(profile)
+    key = (profile, tuple(s.key for s in sets))
+    if key not in _MERGED:
+        base, onto, rule_of = shapes(profile)
+        g, rule_of = base + Graph(), dict(rule_of)   # a copy: the cached graph of the norm stays unchanged
+        for s in sets:
+            extra, extra_of = s.shapes(profile)
+            g += extra
+            rule_of.update(extra_of)
+        if len(_MERGED) >= 8:
+            _MERGED.clear()
+        _MERGED[key] = (g, onto, rule_of)
+    return _MERGED[key]
+
+
+PROCEDURAL ={OPM.ConsumptionLink: "consumption", OPM.ResultLink: "result", OPM.EffectLink: "effect",
               OPM.AgentLink: "agent", OPM.InstrumentLink: "instrument"}
 
 
@@ -196,6 +233,8 @@ def context(g: Graph, focus, value, rule: str | None = None) -> Filler:
     elif (focus, RDF.type, OPM.State) in g:
         owner = g.value(focus, OPM.stateOf)
         f["state"], f["object"] = name(g, focus), name(g, owner)
+        if value is not None and not isinstance(value, Literal):
+            f["value"] = name(g, value)               # a process of a domain rule about the state
         declared = sorted(name(g, s) for s in g.subjects(OPM.stateOf, owner) if g.value(s, OPM.declared))
         f["states"] = ", ".join(declared) or inherited_values(g, owner) or "none declared"
         # "consumes collection Kit" where "Collection Kit" is a thing of the model: probably a name in lower case
@@ -383,7 +422,7 @@ def specific(f: Filler, g: Graph, focus, value, rule: str | None):
                 break
             path.append(name(g, node))
         f["path"] = " -> ".join(path)                    # each OPD followed by the parent its sentence names
-    elif rule in ("OPM-14-069", "OPM-14-094"):            # focus = the refinement edge with its sentence
+    elif rule in ("OPM-14-036", "OPM-14-039", "OPM-14-069", "OPM-14-094"):   # focus = the refinement edge
         thing, parent = g.value(focus, OPM.refines), g.value(focus, OPM.parent)
         f["thing"], f["parent"] = name(g, thing), name(g, parent)
         f["child"] = name(g, g.value(focus, OPM.child))
@@ -445,13 +484,15 @@ def named_in(text: str, names: list) -> bool:
 
 
 def entries_for(g: Graph, results: Graph, rule_of: dict, unread: list = (), skipped: set | None = None,
-                profile: str = "iso") -> list:
+                profile: str = "iso", domain: dict | None = None) -> list:
     """Entries for the SHACL results; rules about a missing fact are left out (into skipped) for things named in
-    the unreadable sentences."""
+    the unreadable sentences. domain: code -> record of a domain rule (domena.records), used instead of the
+    catalogue."""
     cat = catalogue()
+    domain = domain or {}
     out, seen = [], set()
     raw = []
-    for r in results.subjects(RDF.type, SH.ValidationResult):
+    for r in results.objects(None, SH.result):      # the results of the report, not those nested in sh:detail
         src = results.value(r, SH.sourceShape)
         rule = rule_of.get(src, "?")
         focus, value = results.value(r, SH.focusNode), results.value(r, SH.value)
@@ -461,10 +502,28 @@ def entries_for(g: Graph, results: Graph, rule_of: dict, unread: list = (), skip
     doubles = {(f, v) for rule, f, v, s in raw if rule == "OPM-8-004"}
     two_sds = any(rule == "OPM-14-067" for rule, f, v, s in raw)
     for rule, focus, value, sev in raw:
-        if rule in ABSENCE_RULES and unread:
+        own = domain.get(rule)
+        if own is not None:
+            ends = [focus] + [g.value(focus, p) for p in (OPM.process, OPM.object, OPM.source, OPM.target,
+                                                          OPM.stateOf)]
+            if set(ends) & kind_conflicts:
+                continue                              # a thing used both as an object and a process: OPM-7-009
+            names = own["absence"]
+            if names is True:                         # about a missing fact of the reported thing
+                names = [name(g, x) for x in ends if x is not None] + [str(g.value(focus, OPM.label) or "")]
+            if names == "any":                        # a missing thing without a name: any unreadable sentence
+                hit = bool(unread)
+            else:
+                hit = bool(names) and any(named_in(u, names) for u in unread)
+            if hit:
+                if skipped is not None:
+                    skipped.add(rule)
+                continue
+        elif rule in ABSENCE_RULES and unread:
             names = [name(g, focus), name(g, g.value(focus, OPM.stateOf)) if g.value(focus, OPM.stateOf) else None,
                      str(g.value(focus, OPM.label) or ""),
-                     name(g, g.value(focus, OPM.refines)) if rule == "OPM-14-094" else None]
+                     name(g, g.value(focus, OPM.refines)) if rule in ("OPM-14-036", "OPM-14-039", "OPM-14-094")
+                     else None]
             if any(named_in(u, names) for u in unread):
                 if skipped is not None:
                     skipped.add(rule)
@@ -487,7 +546,7 @@ def entries_for(g: Graph, results: Graph, rule_of: dict, unread: list = (), skip
         if key in seen:
             continue
         seen.add(key)
-        entry = cat.get(rule, {})
+        entry = own or cat.get(rule, {})
         ctx = context(g, focus, value, rule)
         msg = entry.get("message_" + profile) or entry.get("message") or rule
         if msg.startswith("See OPM-"):
@@ -501,7 +560,8 @@ def entries_for(g: Graph, results: Graph, rule_of: dict, unread: list = (), skip
         out.append(Entry(rule, sev, line, column, str(g.value(s, OPM.text)) if s is not None else None,
                          " ".join(str(msg).split()).format_map(ctx),
                          str(entry.get("iso")) if entry.get("iso") else None,
-                         " ".join(str(entry.get("hint", "")).split()).format_map(ctx) or None))
+                         " ".join(str(entry.get("hint") or "").split()).format_map(ctx) or None,
+                         own["domain"] if own else None))
     return out
 
 
@@ -531,12 +591,19 @@ def defects(g: Graph) -> list:
     return out
 
 
-def check(text: str, profile: str = "iso", humans: set | None = None, primary_essence: str | None = None) -> dict:
+def check(text: str, profile: str = "iso", humans: set | None = None, primary_essence: str | None = None,
+          domain: list | None = None) -> dict:
+    """The report of one OPL text. domain: domain rule sets loaded by domena.load (None or [] = the norm only);
+    sets that cannot be used together raise domena.DomainError."""
+    sets = list(domain or [])
+    domena.combine(sets)
+    own = domena.records(sets)
+    names = [s.name for s in sets]
     doc = parser.read(text)
     if not doc.sentences:                             # empty input is an error, nothing else
         e = Entry("EMPTY", "E", None, None, None, "The input contains no OPL sentences.", "Annex A",
                   "Check that the right file or text was given; an OPL specification consists of sentences.")
-        return {"profile": profile, "sentences": 0, "unreadable": 0, "errors": 1, "warnings": 0,
+        return {"validator": VERSION, "profile": profile, "domains": names, "sentences": 0, "unreadable": 0, "errors": 1, "warnings": 0,
                 "entries": [asdict(e)]}
     entries = []
     for s in doc.sentences:                           # syntax (grammar)
@@ -568,7 +635,7 @@ def check(text: str, profile: str = "iso", humans: set | None = None, primary_es
                              f"The model could not be converted to RDF ({type(ex).__name__}: {ex}); the rules were "
                              "not checked.", None, INTERNAL_HINT))
         entries.sort(key=lambda e: (e.line or 0, e.column or 0, e.code))
-        return {"profile": profile, "sentences": len(doc.sentences),
+        return {"validator": VERSION, "profile": profile, "domains": names, "sentences": len(doc.sentences),
                 "unreadable": sum(not s.ok for s in doc.sentences),
                 "errors": sum(e.severity == "E" for e in entries),
                 "warnings": sum(e.severity == "W" for e in entries), "entries": [asdict(e) for e in entries]}
@@ -580,33 +647,74 @@ def check(text: str, profile: str = "iso", humans: set | None = None, primary_es
         entries.append(Entry("INTERNAL", "E", line, column, unconverted[-1],
                              f"The sentence was read, but could not be converted to RDF ({why}); it was not checked.",
                              None, INTERNAL_HINT))
-    shape_graph, onto, rule_of = shapes(profile)
+    shape_graph, onto, rule_of = shapes_for(profile, sets)
     conforms, results, _ = shacl_validate(g, shacl_graph=shape_graph, ont_graph=onto, inference="none",
                                           allow_warnings=True)
+    if not isinstance(results, Graph):                # the engine could not run a shape (a defect, never a traceback)
+        entries.append(Entry("INTERNAL", "E", None, None, None,
+                             f"The SHACL validation could not be run ({' '.join(str(results).split())[:300]}); the "
+                             "rules were not checked.", None, INTERNAL_HINT))
+        entries.sort(key=lambda e: (e.line or 0, e.column or 0, e.code))
+        return {"validator": VERSION, "profile": profile, "domains": names, "sentences": len(doc.sentences),
+                "unreadable": sum(not s.ok for s in doc.sentences),
+                "errors": sum(e.severity == "E" for e in entries),
+                "warnings": sum(e.severity == "W" for e in entries), "entries": [asdict(e) for e in entries]}
     unread, skipped = [s.text for s in doc.sentences if not s.ok] + unconverted, set()
-    found = entries_for(g, results, rule_of, unread, skipped, profile)
+    found = entries_for(g, results, rule_of, unread, skipped, profile, own)
     if skipped:
         entries.append(Entry("NOT-CHECKED", "I", None, None, None,
                              f"Rules about a missing fact ({', '.join(sorted(skipped))}) are not reported for things "
                              "named in unreadable sentences.", "Annex A", "Correct the unreadable sentences first."))
+    by_paragraphs = sorted(c for c, r in own.items() if r["needs_paragraphs"])   # domain rules that need them
+    paragraph_rules = PARAGRAPH_RULES | set(by_paragraphs)
+    also = f" Domain rules that need them were not checked either ({', '.join(by_paragraphs)})." if by_paragraphs \
+        else ""
     if doc.paragraphs and any(e.code == "OPM-14-076" for e in entries):
-        found = [e for e in found if e.code not in PARAGRAPH_RULES]   # sentences may be in the wrong paragraph
+        found = [e for e in found if e.code not in paragraph_rules]   # sentences may be in the wrong paragraph
         entries.append(Entry("NOT-CHECKED", "I", None, None, None,
                              "A paragraph label is unreadable (OPM-14-076), so the sentences after it belong to the "
-                             "previous paragraph: rules about paragraph contents were not checked.",
+                             "previous paragraph: rules about paragraph contents were not checked." + also,
                              "14.2.2.6", "Correct the paragraph label first."))
     if not doc.paragraphs:
-        found = [e for e in found if e.code not in PARAGRAPH_RULES]
+        found = [e for e in found if e.code not in paragraph_rules]
         entries.append(Entry("NOT-CHECKED", "I", None, None, None,
-                             "No OPD paragraphs (SD:, SD1:): rules of clause 14 that need them were not checked.",
-                             "14.2.2.6", "Divide the text into OPD paragraphs to check them."))
+                             "No OPD paragraphs (SD:, SD1:): rules of clause 14 that need them were not checked."
+                             + also, "14.2.2.6", "Divide the text into OPD paragraphs to check them."))
+    zoomed = {name(g, t) for z in g.subjects(RDF.type, OPM.InZoom) for t in g.objects(z, OPM.refines)}
+    missing = {}                                      # domain rules about subprocesses: the in-zoom they need
+    for c, r in own.items():
+        need = r.get("needs_zoom")
+        if need is True and not zoomed:
+            missing.setdefault("any process", []).append(c)
+        elif need and need is not True and not set(need) & zoomed:
+            missing.setdefault(", ".join(f'"{n}"' for n in need), []).append(c)
+    for whose, codes in sorted(missing.items()):
+        found = [e for e in found if e.code not in codes]
+        entries.append(Entry("NOT-CHECKED", "I", None, None, None,
+                             f"No in-zoom sentence of {whose} (\"... zooms into ..., in that sequence.\"): domain "
+                             f"rules about subprocesses and their order were not checked ({', '.join(sorted(codes))}).",
+                             "14.2.1.3", "Add the in-zoom sentence of the process, which states its subprocesses "
+                             "and their order.", ", ".join(sorted({own[c]["domain"] for c in codes}))))
     if humans is None:
+        by_humans = sorted(c for c, r in own.items() if r["needs_humans"])   # domain rules that use opm:isHuman
+        found = [e for e in found if e.code not in by_humans]
         entries.append(Entry("NOT-CHECKED", "I", None, None, None,
-                             "No list of humans given: agent and instrument rules (OPM-9-028, OPM-9-032) not checked.",
-                             "9.2.2", "Give the humans with --humans."))
+                             "No list of humans given: agent and instrument rules (OPM-9-028, OPM-9-032) not checked."
+                             + (f" Domain rules that need it were not checked either ({', '.join(by_humans)})."
+                                if by_humans else ""), "9.2.2", "Give the humans with --humans."))
+    about = sorted(c for c, r in own.items() if r["kinds"] & {"process", "object"})
+    kindless = sorted(name(g, t) for t in g.subjects(RDF.type, OPM.Thing)
+                      if (t, RDF.type, OPM.Object) not in g and (t, RDF.type, OPM.Process) not in g) if about else []
+    if kindless:                                      # P1: a thing only in structural sentences has no kind
+        entries.append(Entry("NOT-CHECKED", "I", None, None, None,
+                             f"Domain rules about objects or processes ({', '.join(about)}) did not take into account "
+                             "things known only from structural sentences, whose kind (object or process) is not "
+                             f"known: {', '.join(kindless)}.", None,
+                             "Use such a thing in a procedural sentence, or write the rule for kind thing.",
+                             ", ".join(sorted({own[c]["domain"] for c in about}))))
     entries += found
     entries.sort(key=lambda e: (e.line or 0, e.column or 0, e.code))
-    return {"profile": profile, "sentences": len(doc.sentences),
+    return {"validator": VERSION, "profile": profile, "domains": names, "sentences": len(doc.sentences),
             "unreadable": sum(not s.ok for s in doc.sentences),
             "errors": sum(e.severity == "E" for e in entries), "warnings": sum(e.severity == "W" for e in entries),
             "entries": [asdict(e) for e in entries]}
@@ -624,14 +732,18 @@ def format_text(report: dict, limit: bool = True) -> str:
         lines.append(f"{e['severity']} {e['code']:<11} {where}: {e['message']}")
         if e["sentence"]:
             lines.append(f"    \"{e['sentence']}\"")
-        if e["iso"] or e["hint"]:
-            lines.append("    " + (f"[ISO {e['iso']}]" if e["iso"] else "[validator]")
-                         + (f"  Fix: {e['hint']}" if e["hint"] else ""))
+        if e.get("domain") or e["iso"] or e["hint"]:
+            source = (f"[domain {e['domain']}]" if e.get("domain") else f"[ISO {e['iso']}]" if e["iso"]
+                      else "[validator]")
+            lines.append("    " + source + (f"  Fix: {e['hint']}" if e["hint"] else ""))
     if limit:
         for c, n in shown.items():
             cap = 20 if c in errors else 5
             if n > cap:
                 lines.append(f"  … {n - cap} more {c} (all in --format json)")
-    return "".join(x + "\n" for x in lines) + (f"\n{report['sentences']} sentences, {report['unreadable']} unreadable, "
+    sets = report.get("domains") or []
+    used = f", domain {sets[0]}" if len(sets) == 1 else f", domains {', '.join(sets)}" if sets else ""
+    return "".join(x + "\n" for x in lines) + (f"\nOPM validator {report.get('validator', VERSION)}: "
+                                               f"{report['sentences']} sentences, {report['unreadable']} unreadable, "
                                                f"{report['errors']} errors, {report['warnings']} warnings "
-                                               f"(profile {report['profile']})")
+                                               f"(profile {report['profile']}{used})")

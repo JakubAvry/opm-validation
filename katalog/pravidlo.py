@@ -1,13 +1,8 @@
-"""One rule from end to end, for a spot check "does the SHACL rule match the norm": the catalogue record, the
-"shall"/"should" sentences of its ISO clause, the SHACL shape and the tests that show it.
+"""One rule from end to end: the catalogue record, the shall / should sentences of its clause (from iso/, not in the
+repository), the SHACL shape and its tests.
 
-The ISO text is read from the folder iso/ (not in the repository, see katalog/pokryti.py) and only shown locally. info() returns the
-data (used by the web page, opmvalid/web.py); main() prints it.
-
-Usage (in the repository root):
-  python katalog/pravidlo.py OPM-9-036      (or just 9-036)
-  python katalog/pravidlo.py 9-036 --run    also run the invalid test cases of the rule through the validator
-  python katalog/pravidlo.py --random       a random checked rule (SHACL or grammar), for a spot check
+  python katalog/pravidlo.py 9-036 [--run]   --run: also the invalid test cases of the rule
+  python katalog/pravidlo.py --random        a random checked rule
 """
 from __future__ import annotations
 

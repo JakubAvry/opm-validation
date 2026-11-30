@@ -12,6 +12,18 @@ sys.path.insert(0, str(ROOT))
 from opmvalid import parser  # noqa: E402
 
 
+# names with a word that ends in a word of the grammar ("in", "of", "and") are read whole, not split inside the word
+# (the lexer also tries shortened names; the words of the grammar start at a word boundary)
+WHOLE_NAMES = [
+    ("Bulletin Publishing consumes Draft", ["Bulletin Publishing", "Draft"]),
+    ("Admin Checking requires Login Form", ["Admin Checking", "Login Form"]),
+    ("Proof Reading yields Brand Report", ["Proof Reading", "Brand Report"]),
+    ("Island Mapping consumes Origin Data and Margin Note", ["Island Mapping", "Origin Data", "Margin Note"]),
+    ("Cabin Cleaning affects Roof Panel", ["Cabin Cleaning", "Roof Panel"]),
+    ("Temperature in Celsius of Room is 20", ["Temperature", "Room"]),
+]
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     bad = 0
@@ -33,6 +45,13 @@ def main() -> int:
             bad += 1
             detail = kind if s.ok else f"col {s.error['column']} expected {s.error['expected'][:5]}"
             print(f"  {expected:8} {expected_kind:20} got {got:10} {detail}: {text}")
+    for text, names in WHOLE_NAMES:
+        total += 1
+        s = parser.parse_sentence(text)
+        got = [str(t) for t in s.tree.scan_values(lambda v: getattr(v, "type", "") == "NAME")] if s.ok else None
+        if got != names:
+            bad += 1
+            print(f"  names {names} got {got}: {text}")
     print(f"vět {total}, v pořádku {total - bad}, chyb {bad}")
     return 1 if bad else 0
 

@@ -1,0 +1,2380 @@
+// Templates of domain rules (opmvalid/sablony.py): each spec with models that give a known number of its reports.
+// "@@ <spec>" (a YAML flow mapping; a key "terms" beside for and must = the terms of the set) starts a case;
+// "-> <reading>" = the reading the spec must give;
+// "== <n> [| humans=A, B] [| profile=opcloud]" starts a model that gives n reports of the rule; the lines up to
+// the next "==" or "@@" are the model. Every model is valid by the norm (no E or W of the norm), so a report of
+// the rule is the template at work. Every spec has a model with 0 reports and one with more.
+// testy/test_domena.py runs the cases.
+
+// ---------------------------------------------------------------- link count
+@@ {for: {kind: process}, must: {link: result, min: 1}}
+-> Every process yields at least one object (result link).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending affects Catalog System.
+// a subprocess is a process of its own: Checking yields nothing, its parent Lending and Recording do
+== 1
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+
+// the same agent written in SD and in SD1 is one agent
+@@ {for: {kind: process}, must: {link: agent, max: 1}}
+-> Every process is handled by at most one object (agent link).
+== 0
+OPL specification of Lending
+SD: Lending
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Lending.
+Checking consumes Book.
+Checking yields Card.
+Recording consumes Card.
+Recording yields Loan Record.
+== 1
+Clerk handles Lending.
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// the focus is an object of the given name
+@@ {for: {kind: object, name: Loan Record}, must: {link: result, min: 1}}
+-> Every object named "Loan Record" is yielded by at least one process (result link).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Loan Record.
+Lending yields Receipt.
+
+@@ {for: {kind: process}, must: {link: result, with: {name: Loan Record}}}
+-> Every process yields at least one object named "Loan Record" (result link).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Receipt.
+
+// name_matches is a pattern on the whole name
+@@ {for: {kind: process}, must: {link: result, with: {name_matches: ".* Record"}}}
+-> Every process yields at least one object whose name matches ".* Record" (result link).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Record Book.
+
+@@ {for: {kind: process}, must: {link: instrument, min: 1, max: 1}}
+-> Every process requires exactly one object (instrument link).
+== 0
+Lending consumes Book.
+Lending requires Catalog System.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending requires Catalog System.
+Lending requires Card Reader.
+Lending yields Loan Record.
+
+@@ {for: {kind: process}, must: {link: transforming, min: 2, max: 3}}
+-> Every process transforms between 2 and 3 objects (transforming link).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending affects Book.
+Lending requires Catalog System.
+== 1
+Lending consumes Book.
+Lending consumes Card.
+Lending yields Loan Record.
+Lending yields Receipt.
+
+// an agent link is an enabling link too
+@@ {for: {kind: object, name: Catalog System}, must: {link: enabling, min: 1}}
+-> Every object named "Catalog System" enables at least one process (enabling link).
+== 0
+Lending consumes Book.
+Lending requires Catalog System.
+Lending yields Loan Record.
+== 0
+Catalog System handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending affects Catalog System.
+
+@@ {for: {kind: process}, must: {link: procedural, min: 3}}
+-> Every process is linked with at least 3 objects (procedural link).
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: process}, must: {link: consumption, max: 0}}
+-> Every process consumes no object (consumption link).
+== 0
+Lending affects Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+// the focus chosen by a term of the set
+@@ {for: {kind: object, term: Record}, must: {link: result, min: 1}, terms: {Record: {kind: object, name_matches: ".* Record"}}}
+-> Every object of the term "Record" is yielded by at least one process (result link).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Loan Record.
+Lending yields Receipt.
+
+// the focus chosen by the list of humans
+@@ {for: {kind: object, human: true}, must: {link: agent, min: 1}}
+-> Every human object handles at least one process (agent link).
+== 0 | humans=Librarian
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1 | humans=Librarian, Clerk
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Clerk.
+
+// ---------------------------------------------------------------- link only
+@@ {for: {kind: object, name: Book}, must: {link: effect, only: {kind: process, name: Lending}}}
+-> Every object named "Book" is affected only by processes named "Lending" (effect link).
+== 0
+Lending affects Book.
+Lending yields Loan Record.
+== 1
+Returning affects Book.
+Returning yields Receipt.
+// a change link is an effect link
+== 1
+Book can be available or lent.
+Returning changes Book from lent to available.
+Returning yields Receipt.
+// the focus without a condition (sh:node at the top: pySHACL nests the inner result in sh:detail, one report)
+@@ {for: {kind: process}, must: {link: consumption, only: {kind: object, essence: physical}}}
+-> Every process consumes only physical objects (consumption link).
+== 0
+Blank is physical.
+Shaping consumes Blank.
+Shaping requires Drawing.
+Shaping yields Part.
+== 1
+Blank is physical.
+Shaping consumes Blank.
+Shaping consumes Drawing.
+Shaping yields Part.
+
+// ---------------------------------------------------------------- exists
+@@ {for: {kind: model}, must: {exists: {kind: process, name: Returning}}}
+-> The model contains at least one process named "Returning".
+== 0
+Returning consumes Loan Record.
+Returning yields Receipt.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+// an object named Returning is not a process
+== 1
+Lending consumes Returning.
+Lending yields Receipt.
+
+@@ {for: {kind: model}, must: {exists: {kind: object, essence: physical}, min: 2}}
+-> The model contains at least 2 physical objects.
+== 0
+Book is physical.
+Shelf is physical.
+Lending consumes Book.
+Lending affects Shelf.
+Lending yields Loan Record.
+Lending requires Catalog System.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: process}, max: 1}}
+-> The model contains at most one process.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+Returning consumes Loan Record.
+Returning yields Receipt.
+
+// kind thing takes a thing known only from a structural sentence (no kind), kind object does not
+@@ {for: {kind: model}, must: {exists: {kind: thing, name: [Shelf, Bookcase]}}}
+-> The model contains at least one thing named "Shelf" or "Bookcase".
+== 0
+Library consists of Shelf.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: object, name: Shelf}}}
+-> The model contains at least one object named "Shelf".
+== 0
+Lending consumes Book.
+Lending affects Shelf.
+Lending yields Loan Record.
+== 1
+Library consists of Shelf.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- forbid
+@@ {for: {kind: link, link: instrument}, must_not: exist}
+-> No instrument link is allowed.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Request.
+Lending requires Catalog System.
+Lending yields Loan Record.
+// every sentence with such a link is reported
+== 3
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+
+@@ {for: {kind: link, link: consumption, object: {name: Book}}, must_not: exist}
+-> No consumption link whose object is "Book" is allowed.
+== 0
+Lending affects Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: link, link: agent, process: {kind: process, name: Returning}}, must_not: exist}
+-> No agent link whose process is "Returning" is allowed.
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Librarian handles Returning.
+Returning consumes Loan Record.
+Returning yields Receipt.
+
+@@ {for: {kind: process, name: Old Lending}, must_not: exist}
+-> No process named "Old Lending" is allowed.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Old Lending consumes Book.
+Old Lending yields Loan Record.
+
+@@ {for: {kind: link, link: aggregation}, must_not: exist}
+-> No aggregation link is allowed.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Library consists of Shelf.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: link, link: change}, must_not: exist}
+-> No change link is allowed.
+== 0
+Lending affects Book.
+Lending yields Loan Record.
+== 1
+Book can be available or lent.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- property
+@@ {for: {kind: process}, must: {essence: physical}}
+-> Every process is physical.
+== 0
+Lending is physical.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: object, name: Book}, must: {affiliation: environmental}}
+-> Every object named "Book" is environmental.
+== 0
+Book is environmental.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing}, must: {essence: informatical, affiliation: systemic}}
+-> Every thing is informatical and systemic.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Book is environmental.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: object, name: Librarian}, must: {human: true}}
+-> Every object named "Librarian" is a human.
+== 0 | humans=Librarian
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+// (an agent that is not a human is an error of the norm, OPM-9-028: here Librarian is an instrument)
+== 1 | humans=Clerk
+Lending consumes Book.
+Lending requires Librarian.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- name
+@@ {for: {kind: process}, must: {name_matches: "[A-Z][a-z]+ing"}}
+-> The name of every process matches "[A-Z][a-z]+ing" (the whole name).
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Book Lending consumes Book.
+Book Lending yields Loan Record.
+
+@@ {for: {kind: object}, must: {name_words_max: 1}}
+-> The name of every object has at most one word.
+== 0
+Lending consumes Book.
+Lending yields Receipt.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+// a whole first word, not the start of a word
+@@ {for: {kind: process}, must: {name_starts_with: [Book, Card]}}
+-> The name of every process starts with one of the words "Book", "Card".
+== 0
+Book Lending consumes Book.
+Book Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Booking consumes Book.
+Booking yields Loan Record.
+
+// ================================================================ selector: conditions, structure, OPDs, links
+// ---------------------------------------------------------------- has, has_not (when, then)
+@@ {for: {kind: process, has: {link: consumption, with: {name: Request}}}, must: {link: result, min: 1}}
+-> Every process that consumes an object named "Request" yields at least one object (result link).
+== 0
+Lending consumes Request.
+Lending yields Loan Record.
+// a process that does not consume Request is not concerned
+== 0
+Lending consumes Book.
+Lending affects Catalog System.
+== 1
+Lending consumes Request.
+Lending affects Catalog System.
+
+@@ {for: {kind: process, has: {link: consumption, min: 2}}, must: {link: result, min: 1}}
+-> Every process that consumes at least 2 objects yields at least one object (result link).
+== 0
+Lending consumes Book.
+Lending affects Catalog System.
+== 0
+Lending consumes Book.
+Lending consumes Card.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending consumes Card.
+Lending affects Catalog System.
+
+@@ {for: {kind: process, has_not: {link: agent}}, must: {link: instrument, min: 1}}
+-> Every process that is handled by no object requires at least one object (instrument link).
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 0
+Lending consumes Book.
+Lending requires Catalog System.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: object, has: {link: consumption}}, must: {essence: physical}}
+-> Every object that is consumed by a process is physical.
+== 0
+Book is physical.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- is_a, instance_of (structural things have no kind: kind thing)
+@@ {for: {kind: thing, is_a: Car}, must: {essence: physical}}
+-> Every thing that is "Car" or a specialization of it is physical.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 2
+Sports Car is a Car.
+Lending consumes Book.
+Lending yields Loan Record.
+// over two levels
+== 3
+Racing Car is a Sports Car.
+Sports Car is a Car.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, instance_of: Order}, must: {affiliation: environmental}}
+-> Every thing that is an instance of "Order" is environmental.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order 17 is an instance of Order.
+Lending consumes Book.
+Lending yields Loan Record.
+// an instance of a specialization of Order is an instance of Order
+== 1
+Rush Order is an Order.
+Order 18 is an instance of Rush Order.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- part_of, feature_of (with inheritance, not a part of a part)
+@@ {for: {kind: thing, part_of: Car}, must: {essence: physical}}
+-> Every thing that is a part of "Car" is physical.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+// Spoiler is a part of Sports Car, a Car; Piston is a part of a part
+== 2
+Car consists of Engine.
+Engine consists of Piston.
+Sports Car is a Car.
+Sports Car consists of Spoiler.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// Sports Car inherits the parts of Car
+@@ {for: {kind: thing, part_of: Sports Car}, must: {essence: physical}}
+-> Every thing that is a part of "Sports Car" is physical.
+== 0
+Car consists of Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+== 2
+Car consists of Engine.
+Sports Car is a Car.
+Sports Car consists of Spoiler.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, feature_of: Order}, must_not: exist}
+-> No thing that is a feature of "Order" is allowed.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Owner.
+Lending consumes Book.
+Lending yields Loan Record.
+== 2
+Order exhibits Owner.
+Rush Order is an Order.
+Rush Order exhibits Priority.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- in (OPDs)
+// Lending is shown in SD and handled by Librarian; Checking and Recording are shown only in SD1
+@@ {for: {kind: process, in: SD}, must: {link: agent, min: 1}}
+-> Every process shown in SD is handled by at least one object (agent link).
+== 0
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+
+// a leaf OPD has no refinement: SD1 here (Recording has no agent), SD alone below
+@@ {for: {kind: process, in: leaf}, must: {link: agent, min: 1}}
+-> Every process shown in a leaf OPD is handled by at least one object (agent link).
+== 1
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 0
+OPL specification of Lending
+SD: Lending
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: link, link: instrument, in: SD1}, must_not: exist}
+-> No instrument link in SD1 is allowed.
+== 2
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 0
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending requires Catalog System.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- links: state, modifier
+@@ {for: {kind: link, link: consumption, object: {name: Book}, state: lent}, must_not: exist}
+-> No consumption link whose object is "Book" at state "lent" is allowed.
+== 0
+Book can be available or lent.
+Lending consumes available Book.
+Lending yields Loan Record.
+== 1
+Book can be available or lent.
+Returning consumes lent Book.
+Returning yields Receipt.
+
+// the state of a change link: its from state or its to state
+@@ {for: {kind: link, link: change, state: lent}, must_not: exist}
+-> No change link at state "lent" is allowed.
+== 0
+Book can be new, available, or lent.
+Shelving changes Book from new to available.
+Shelving yields Shelf Mark.
+== 1
+Book can be available or lent.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+== 1
+Book can be available or lent.
+Returning changes Book from lent to available.
+Returning yields Receipt.
+
+@@ {for: {kind: link, link: consumption, modifier: event}, must_not: exist}
+-> No consumption link with the event modifier is allowed.
+== 0
+Printing consumes Paper.
+Printing yields Page.
+== 1
+Paper initiates Printing, which consumes Paper.
+Printing yields Page.
+
+@@ {for: {kind: link, link: consumption, modifier: none}, must_not: exist}
+-> No consumption link without a modifier is allowed.
+== 0
+Paper initiates Printing, which consumes Paper.
+Printing yields Page.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+
+@@ {for: {kind: link, modifier: condition}, must_not: exist}
+-> No link with the condition modifier is allowed.
+== 0
+Printing consumes Paper.
+Printing yields Page.
+== 1
+Printing occurs if Paper exists, in which case Paper is consumed, otherwise Printing is skipped.
+Printing yields Page.
+
+// ---------------------------------------------------------------- the same selectors in exists (SPARQL)
+@@ {for: {kind: model}, must: {exists: {kind: object, has: {link: agent}}, min: 2}}
+-> The model contains at least 2 objects that handle a process.
+== 0
+Clerk handles Lending.
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, has: {link: consumption, min: 2}}}}
+-> The model contains at least one process that consumes at least 2 objects.
+== 0
+Lending consumes Book.
+Lending consumes Card.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, has_not: {link: agent}}, max: 0}}
+-> The model contains no process that is handled by no object.
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, is_a: Order}, min: 2}}
+-> The model contains at least 2 things that are "Order" or specializations of it.
+== 0
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order 17 is an instance of Order.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, instance_of: Order}}}
+-> The model contains at least one thing that is an instance of "Order".
+== 0
+Rush Order is an Order.
+Order 18 is an instance of Rush Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, part_of: Car}}}
+-> The model contains at least one thing that is a part of "Car".
+== 0
+Sports Car is a Car.
+Sports Car consists of Spoiler.
+Lending consumes Book.
+Lending yields Loan Record.
+// a part of the general of Car is a part of Car (inherited)
+== 0
+Vehicle consists of Wheel.
+Car is a Vehicle.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, part_of: Sports Car}}}
+-> The model contains at least one thing that is a part of "Sports Car".
+== 0
+Car consists of Engine.
+Sports Car is a Car.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, feature_of: Order}}}
+-> The model contains at least one thing that is a feature of "Order".
+== 0
+Rush Order is an Order.
+Rush Order exhibits Priority.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, in: leaf}, min: 3}}
+-> The model contains at least 3 processes shown in a leaf OPD.
+== 0
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, in: SD1}}}
+-> The model contains at least one process shown in SD1.
+== 0
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ================================================================ states
+@@ {for: {kind: object, name: Document}, must: {states: [draft, approved]}}
+-> Every object named "Document" has the states "draft" and "approved".
+== 0
+Document can be draft, approved, or archived.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+== 1
+Document can be draft or archived.
+Archiving changes Document from draft to archived.
+Archiving yields Stamp.
+// each missing state is reported
+== 2
+Document can be new or archived.
+Archiving changes Document from new to archived.
+Archiving yields Stamp.
+
+@@ {for: {kind: object, name: Document}, must: {states_only: [draft, approved]}}
+-> Every object named "Document" has no states other than "draft" or "approved".
+== 0
+Document can be draft or approved.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+== 1
+Document can be draft, approved, or archived.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+
+@@ {for: {kind: object, has: {states_min: 1}}, must: {states_min: 2, states_max: 3}}
+-> Every object that has at least one state has between 2 and 3 states.
+== 0
+Document can be draft or approved.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+== 1
+Document can be draft, approved, archived, or deleted.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+
+@@ {for: {kind: object, has: {states_min: 1}}, must: {state_marked: initial}}
+-> Every object that has at least one state has an initial state.
+== 0
+Document can be draft or approved.
+State draft of Document is initial.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+== 1
+Document can be draft or approved.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+// an object without states is not concerned
+== 0
+Approving consumes Document.
+Approving yields Stamp.
+
+// an attribute has the values of the attribute of the same name of a general
+@@ {for: {kind: thing, feature_of: Electric Kettle}, must: {states: ["3"]}}
+-> Every thing that is a feature of "Electric Kettle" has the state "3".
+== 0
+Kettle exhibits Capacity.
+Capacity of Kettle can be 1, 2, or 3.
+Electric Kettle is a Kettle.
+Electric Kettle exhibits Capacity.
+Heating affects Electric Kettle.
+Heating yields Steam.
+// Capacity of Kettle is a feature of Electric Kettle too (inherited, see feature_of): both miss "3"
+== 2
+Kettle exhibits Capacity.
+Capacity of Kettle can be 1 or 2.
+Electric Kettle is a Kettle.
+Electric Kettle exhibits Capacity.
+Heating affects Electric Kettle.
+Heating yields Steam.
+
+// the states of an object are not inherited by its specialization (as OPM-9-036 of the norm)
+@@ {for: {kind: object, name: Contract}, must: {states: [draft]}}
+-> Every object named "Contract" has the state "draft".
+== 1
+Document can be draft or approved.
+Contract is a Document.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+Signing consumes Contract.
+Signing yields Copy.
+== 0
+Contract can be draft or signed.
+Signing changes Contract from draft to signed.
+Signing yields Copy.
+
+// a state condition in a rule of SHACL Core (the condition is a SPARQL constraint of the node)
+@@ {for: {kind: object, has: {states: [lent]}}, must: {link: effect, min: 1}}
+-> Every object that has the state "lent" is affected by at least one process (effect link).
+== 0
+Book can be available or lent.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+== 1
+Book can be available or lent.
+Reading requires Book.
+Reading yields Note.
+
+@@ {for: {kind: object, name: Book, has_not: {states_min: 1}}, must: {essence: physical}}
+-> Every object named "Book" that has no state is physical.
+== 0
+Book can be available or lent.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- a state as the focus
+@@ {for: {kind: state}, must: {name_matches: "[a-z ]+"}}
+-> The name of every state matches "[a-z ]+" (the whole name).
+== 0
+Document can be draft or approved.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+== 3
+Kettle exhibits Capacity.
+Capacity of Kettle can be 1, 2, or 3.
+Heating affects Kettle.
+Heating yields Steam.
+
+@@ {for: {kind: state, name: archived, of: {name: Document}}, must_not: exist}
+-> No state named "archived" of "Document" is allowed.
+== 0
+Document can be draft or approved.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+== 1
+Document can be draft, approved, or archived.
+Approving changes Document from draft to approved.
+Approving yields Stamp.
+// another object may have it
+== 0
+Folder can be open or archived.
+Archiving changes Folder from open to archived.
+Archiving yields Label.
+
+@@ {for: {kind: state, final: true, name: open}, must_not: exist}
+-> No final state named "open" is allowed.
+== 0
+Folder can be open or archived.
+State archived of Folder is final.
+Archiving changes Folder from open to archived.
+Archiving yields Label.
+== 1
+Folder can be open or archived.
+State open of Folder is final.
+Archiving changes Folder from archived to open.
+Archiving yields Label.
+
+@@ {for: {kind: model}, must: {exists: {kind: state, final: true}}}
+-> The model contains at least one final state.
+== 0
+Folder can be open or archived.
+State archived of Folder is final.
+Archiving changes Folder from open to archived.
+Archiving yields Label.
+== 1
+Folder can be open or archived.
+Archiving changes Folder from open to archived.
+Archiving yields Label.
+
+@@ {for: {kind: model}, must: {exists: {kind: state, initial: false, of: {name: Folder}}, max: 1}}
+-> The model contains at most one non-initial state of "Folder".
+== 0
+Folder can be open or archived.
+State open of Folder is initial.
+Archiving changes Folder from open to archived.
+Archiving yields Label.
+== 1
+Folder can be open, closed, or archived.
+State open of Folder is initial.
+Archiving changes Folder from open to archived.
+Archiving yields Label.
+
+// ---------------------------------------------------------------- transitions: a state entered / left by processes
+// entered: a change to it, a result in it, or a result without a state into the initial state
+@@ {for: {kind: state, initial: false}, must: {entered: true}}
+-> Every non-initial state is entered by at least one process (a change to it, or a result in it; a result without a state enters the initial state).
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+== 1
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+
+@@ {for: {kind: state}, must: {entered: true}}
+-> Every state is entered by at least one process (a change to it, or a result in it; a result without a state enters the initial state).
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+// without the initial mark the result without a state enters no state
+== 1
+Order can be draft, approved, or shipped.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+
+// left: a change from it, a consumption in it, or a consumption without a state (from any state)
+@@ {for: {kind: state, final: false}, must: {left: true}}
+-> Every non-final state is left by at least one process (a change from it, or a consumption in it or without a state).
+== 1
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+State shipped of Order is final.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+Archiving consumes Order.
+Archiving yields Archive Entry.
+
+@@ {for: {kind: state, name: approved}, must: {entered: {name: Approving}}}
+-> Every state named "approved" is entered by a process named "Approving" (a change to it, or a result in it; a result without a state enters the initial state).
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+== 1
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Checking changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+
+@@ {for: {kind: state, name: shipped, of: {name: Order}}, must: {entered_only: {name: Shipping}}}
+-> Every state named "shipped" of "Order" is entered only by processes named "Shipping" (a change to it, or a result in it; a result without a state enters the initial state).
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+== 1
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+Returning changes Order from shipped to approved.
+Forcing changes Order from draft to shipped.
+
+@@ {for: {kind: state, name: approved}, must: {left_only: {name: Shipping}}}
+-> Every state named "approved" is left only by processes named "Shipping" (a change from it, or a consumption in it or without a state).
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping consumes approved Order.
+Shipping yields Parcel.
+== 1
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from approved to shipped.
+Cancelling changes Order from approved to draft.
+
+// ================================================================ inheritance of procedural links (ISO 10.3.4.2)
+// Rush Lending is a Lending: it has the agent of Lending
+@@ {for: {kind: process}, must: {link: agent, min: 1}}
+-> Every process is handled by at least one object (agent link).
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+Rush Lending is a Lending.
+Rush Lending consumes Fee.
+Rush Lending yields Receipt.
+== 1
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+Returning consumes Loan Record.
+Returning yields Receipt.
+
+// a general does not get the links of its specialization
+@@ {for: {kind: process, name: Lending}, must: {link: consumption, with: {name: Fee}}}
+-> Every process named "Lending" consumes at least one object named "Fee" (consumption link).
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+Rush Lending is a Lending.
+Rush Lending consumes Fee.
+Rush Lending yields Receipt.
+== 0
+Lending consumes Fee.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, has: {link: agent}}, min: 2}}
+-> The model contains at least 2 processes that are handled by an object.
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+Rush Lending is a Lending.
+Rush Lending consumes Fee.
+Rush Lending yields Receipt.
+== 1
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+Returning consumes Loan Record.
+Returning yields Receipt.
+
+// ================================================================ structure (things only in structural sentences have no kind: kind thing)
+@@ {for: {kind: thing, name: Order}, must: {exhibits: [Owner, Total]}}
+-> Every thing named "Order" exhibits "Owner" and "Total".
+== 0
+Order exhibits Owner and Total.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Owner.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// a feature inherited from a general or a class counts
+@@ {for: {kind: thing, name: Rush Order}, must: {exhibits: [Owner]}}
+-> Every thing named "Rush Order" exhibits "Owner".
+== 0
+Order exhibits Owner.
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 0
+Order exhibits Owner.
+Rush Order is an instance of Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Rush Order exhibits Priority.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// "as well as" lists the operations
+@@ {for: {kind: thing, name: Order}, must: {attributes: [Total], operations: [Pricing]}}
+-> Every thing named "Order" exhibits the attribute "Total" and exhibits the operation "Pricing".
+== 0
+Order exhibits Total, as well as Pricing.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Total and Pricing.
+Lending consumes Book.
+Lending yields Loan Record.
+== 2
+Order exhibits Pricing, as well as Total.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, is_a: Order}, must: {exhibits_only: [Owner, Total]}}
+-> Every thing that is "Order" or a specialization of it exhibits no features other than "Owner" or "Total".
+== 0
+Order exhibits Owner and Total.
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Owner and Total.
+Rush Order is an Order.
+Rush Order exhibits Priority.
+Lending consumes Book.
+Lending yields Loan Record.
+// a feature of Order is reported at Order and at Rush Order, which inherits it
+== 2
+Order exhibits Owner and Discount.
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, name: Car}, must: {consists_of: {name: Engine}}}
+-> Every thing named "Car" consists of at least one thing named "Engine".
+== 0
+Car consists of Engine and Wheels.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Wheels.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// "4 Wheels" is one part; Sports Car inherits the parts of Car
+@@ {for: {kind: thing, is_a: Car}, must: {consists_of: {kind: thing}, min: 3}}
+-> Every thing that is "Car" or a specialization of it consists of at least 3 things.
+== 1
+Car consists of 4 Wheels and Engine.
+Sports Car is a Car.
+Sports Car consists of Spoiler.
+Lending consumes Book.
+Lending yields Loan Record.
+== 0
+Car consists of Wheels, Engine, and Seat.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, name: Car}, must: {consists_of: {kind: thing}, max: 2}}
+-> Every thing named "Car" consists of at most 2 things.
+== 0
+Car consists of Wheels and Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Wheels, Engine, and Seat.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, name: Car}, must: {consists_only: [Engine, Wheels]}}
+-> Every thing named "Car" consists of no parts other than "Engine" or "Wheels".
+== 0
+Car consists of 4 Wheels and Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Engine and Seat.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, name: Rush Order}, must: {is_a: Order}}
+-> Every thing named "Rush Order" is "Order" or a specialization of it.
+== 0
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+// over two levels
+== 0
+Express Order is an Order.
+Rush Order is an Express Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Rush Order exhibits Priority.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, name: Order 17}, must: {instance_of: Order}}
+-> Every thing named "Order 17" is an instance of "Order".
+== 0
+Order 17 is an instance of Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 0
+Rush Order is an Order.
+Order 17 is an instance of Rush Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order 17 exhibits Total.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ---------------------------------------------------------------- structure conditions
+@@ {for: {kind: thing, has: {consists_of: {name: Engine}}}, must: {essence: physical}}
+-> Every thing that consists of a thing named "Engine" is physical.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 2
+Car consists of Engine.
+Sports Car is a Car.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, has: {attributes: [Owner]}}, must: {name_words_max: 1}}
+-> The name of every thing that has the attribute "Owner" has at most one word.
+== 0
+Order exhibits Owner.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Owner.
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+// an operation named Owner is not an attribute
+== 0
+Rush Order exhibits Total, as well as Owner.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: thing, is_a: Car, has_not: {consists_of: {name: Engine}}}, must_not: exist}
+-> No thing that is "Car" or a specialization of it that consists of no thing named "Engine" is allowed.
+== 0
+Car consists of Engine.
+Sports Car is a Car.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Wheels.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, has: {attributes: [Owner]}}, min: 2}}
+-> The model contains at least 2 things that have the attribute "Owner".
+== 0
+Order exhibits Owner.
+Rush Order is an Order.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Owner.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, has: {consists_of: {kind: thing}, min: 2}}}}
+-> The model contains at least one thing that consists of at least 2 things.
+== 0
+Car consists of Wheels and Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Car consists of Engine.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: thing, has: {operations: [Pricing]}}}}
+-> The model contains at least one thing that has the operation "Pricing".
+== 0
+Order exhibits Total, as well as Pricing.
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Order exhibits Total and Pricing.
+Lending consumes Book.
+Lending yields Loan Record.
+
+// ================================================================ order of subprocesses (strictly: parallel ones break before / after / first / last)
+@@ {for: {kind: process, name: Checking}, must: {before: {name: Recording}}}
+-> Every process named "Checking" comes before every process named "Recording" of the same in-zoom.
+== 0
+Lending zooms into Checking and Recording, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+== 1
+Lending zooms into Recording and Checking, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+== 1
+Lending zooms into parallel Checking and Recording.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+// silent outside a common in-zoom
+== 0
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+
+@@ {for: {kind: process, name: Recording}, must: {after: {name: Checking}}}
+-> Every process named "Recording" comes after every process named "Checking" of the same in-zoom.
+== 0
+Lending zooms into Checking and Recording, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+== 1
+Lending zooms into Recording and Checking, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+
+@@ {for: {kind: process, name: Checking}, must: {first: true}}
+-> Every process named "Checking" is the first subprocess of its in-zoom.
+== 0
+Lending zooms into Checking, Recording, and Archiving, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+Archiving consumes Folder.
+Archiving yields Archive Entry.
+== 1
+Lending zooms into Recording, Checking, and Archiving, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+Archiving consumes Folder.
+Archiving yields Archive Entry.
+== 1
+Lending zooms into parallel Checking and Recording.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+
+// each subprocess after it or in parallel is reported
+@@ {for: {kind: process, name: Recording}, must: {last: true}}
+-> Every process named "Recording" is the last subprocess of its in-zoom.
+== 0
+Lending zooms into Checking and Recording, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+== 2
+Lending zooms into Checking, parallel Recording and Archiving, and Closing, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+Archiving consumes Folder.
+Archiving yields Archive Entry.
+Closing consumes Ticket.
+Closing yields Receipt.
+
+// ================================================================ flow of objects in an in-zoom (a use before a later or parallel yield; an effect is left to the norm)
+@@ {for: {kind: process}, must: {no_use_before_yield: true}}
+-> Every process consumes, requires or is handled by no object that a later or parallel subprocess of its in-zoom yields.
+== 0
+Assembling zooms into Mixing and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+== 1
+Assembling zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+== 1
+Assembling zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting requires Primer.
+Painting consumes Part.
+Painting yields Painted Part.
+== 1
+Assembling zooms into Painting and Hiring, in that sequence.
+Hiring consumes Budget.
+Hiring yields Painter.
+Painter handles Painting.
+Painting consumes Part.
+Painting yields Painted Part.
+// a parallel subprocess counts as later
+== 1
+Assembling zooms into parallel Painting and Mixing.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+// one report for each used object
+== 2
+Assembling zooms into Painting, Mixing, and Cutting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Cutting consumes Sheet.
+Cutting yields Part.
+Painting consumes Primer.
+Painting requires Part.
+Painting yields Painted Part.
+// a link with the condition modifier is not a use (the process is skipped without the object)
+== 0
+Assembling zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting occurs if Primer exists, in which case Primer is consumed, otherwise Painting is skipped.
+Painting consumes Part.
+Painting yields Painted Part.
+// silent outside an in-zoom (not checked: an I entry)
+== 0
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+
+@@ {for: {kind: process, subprocess_of: Assembling}, must: {no_use_before_yield: consumption}}
+-> Every process that is a subprocess of "Assembling" consumes no object that a later or parallel subprocess of its in-zoom yields.
+== 0
+Assembling zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting requires Primer.
+Painting consumes Part.
+Painting yields Painted Part.
+== 1
+Assembling zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+// only the in-zoom of Assembling
+== 0
+Finishing zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+
+// ================================================================ OPDs (need OPD paragraphs; without them not checked)
+@@ {for: {kind: opd, name: SD}, must: {shows: {kind: thing}, max: 3}}
+-> Every OPD named "SD" shows at most 3 things.
+== 0
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+== 0
+Librarian handles Lending.
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: opd, name: SD}, must: {shows: {kind: process}, min: 1, max: 1}}
+-> Every OPD named "SD" shows exactly one process.
+== 0
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+Returning is environmental.
+Returning consumes Loan Record.
+Returning yields Receipt.
+
+@@ {for: {kind: opd, leaf: true}, must: {shows: {kind: process}, min: 2}}
+-> Every leaf OPD shows at least 2 processes.
+== 0
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: process, in: SD, affiliation: systemic}, must: {refined: in-zoomed}}
+-> Every systemic process shown in SD is in-zoomed.
+== 0
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+== 1
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+
+// refined does not need OPD paragraphs: a "zooms into" sentence is enough
+@@ {for: {kind: process, name: Lending}, must: {refined: any}}
+-> Every process named "Lending" is refined (in-zoomed or unfolded).
+== 0
+Lending zooms into Checking and Recording, in that sequence.
+Checking consumes Request.
+Checking yields Approval.
+Recording consumes Form.
+Recording yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: model}, must: {exists: {kind: opd}, max: 1}}
+-> The model contains at most one OPD.
+== 0
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+
+@@ {for: {kind: opd, name: SD1}, must_not: exist}
+-> No OPD named "SD1" is allowed.
+== 0
+OPL specification of Lending
+SD: Lending
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+OPL specification of Book Lending
+SD: Book Lending
+Book can be available or lent.
+Librarian handles Lending.
+Lending requires Catalog System.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+SD1: Lending in-zoomed
+SD is refined by in-zooming Lending in SD1.
+Lending zooms into Checking and Recording, in that sequence.
+Librarian handles Checking.
+Checking requires Catalog System.
+Checking changes Book from available to lent.
+Recording requires Catalog System.
+Recording yields Loan Record.
+
+// an OPD made by refining a thing (refinement): the OPD of a "zooms into" sentence or the child of "SD is refined by"
+@@ {for: {kind: opd, refinement: in-zooming}, must: {shows: {kind: thing, name: Banana}, min: 1}}
+-> Every OPD that in-zooms a thing shows at least one thing named "Banana".
+== 0
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+SD1: Eating in-zoomed
+SD is refined by in-zooming Eating in SD1.
+Eating zooms into Peeling and Chewing, in that sequence.
+Person handles Peeling.
+Person handles Chewing.
+Peeling consumes Food.
+Peeling yields Banana.
+Chewing consumes Banana.
+Chewing yields Energy.
+== 1
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+SD1: Eating in-zoomed
+SD is refined by in-zooming Eating in SD1.
+Eating zooms into Peeling and Chewing, in that sequence.
+Person handles Peeling.
+Person handles Chewing.
+Peeling consumes Food.
+Peeling yields Pulp.
+Chewing consumes Pulp.
+Chewing yields Energy.
+// a thing known only from a structural sentence counts (kind thing)
+== 0
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+SD1: Eating in-zoomed
+SD is refined by in-zooming Eating in SD1.
+Eating zooms into Peeling and Chewing, in that sequence.
+Person handles Peeling.
+Person handles Chewing.
+Peeling consumes Food.
+Peeling yields Pulp.
+Chewing consumes Pulp.
+Chewing yields Energy.
+Fruit Bowl consists of Banana.
+
+@@ {for: {kind: model}, must: {exists: {kind: opd, refinement: in-zooming}}}
+-> The model contains at least one OPD that in-zooms a thing.
+== 0
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+SD1: Eating in-zoomed
+SD is refined by in-zooming Eating in SD1.
+Eating zooms into Peeling and Chewing, in that sequence.
+Person handles Peeling.
+Person handles Chewing.
+Peeling consumes Food.
+Peeling yields Pulp.
+Chewing consumes Pulp.
+Chewing yields Energy.
+== 1
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+
+@@ {for: {kind: opd, refinement: any}, must_not: exist}
+-> No OPD that in-zooms or unfolds a thing is allowed.
+== 0
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+== 1
+OPL specification of Snack
+SD: Snack
+Person handles Eating.
+Eating consumes Food.
+Eating yields Energy.
+SD1: Eating in-zoomed
+SD is refined by in-zooming Eating in SD1.
+Eating zooms into Peeling and Chewing, in that sequence.
+Person handles Peeling.
+Person handles Chewing.
+Peeling consumes Food.
+Peeling yields Pulp.
+Chewing consumes Pulp.
+Chewing yields Energy.
+
+// ================================================================ subprocess_of (the subprocesses of an in-zoom; not parts)
+@@ {for: {kind: process, subprocess_of: Admitting}, must: {link: agent, min: 1}}
+-> Every process that is a subprocess of "Admitting" is handled by at least one object (agent link).
+// Billing is no subprocess of Admitting: it needs no agent
+== 0
+Admitting zooms into Registering and Examining, in that sequence.
+Nurse handles Registering.
+Doctor handles Examining.
+Registering consumes Referral.
+Registering yields Patient File.
+Examining consumes Patient File.
+Examining yields Diagnosis.
+Billing consumes Diagnosis.
+Billing yields Invoice.
+== 1
+Admitting zooms into Registering and Examining, in that sequence.
+Nurse handles Registering.
+Registering consumes Referral.
+Registering yields Patient File.
+Examining consumes Patient File.
+Examining yields Diagnosis.
+Billing consumes Diagnosis.
+Billing yields Invoice.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, subprocess_of: Admitting}, min: 3}}
+-> The model contains at least 3 processes that are subprocesses of "Admitting".
+== 0
+Admitting zooms into Registering, Examining, and Discharging, in that sequence.
+Registering consumes Referral.
+Registering yields Patient File.
+Examining consumes Patient File.
+Examining yields Diagnosis.
+Discharging consumes Diagnosis.
+Discharging yields Discharge Letter.
+== 1
+Admitting zooms into Registering and Examining, in that sequence.
+Registering consumes Referral.
+Registering yields Patient File.
+Examining consumes Patient File.
+Examining yields Diagnosis.
+
+@@ {for: {kind: process, name: Registering, subprocess_of: Admitting}, must: {first: true}}
+-> Every process named "Registering" that is a subprocess of "Admitting" is the first subprocess of its in-zoom.
+== 0
+Admitting zooms into Registering, Examining, and Discharging, in that sequence.
+Registering consumes Referral.
+Registering yields Patient File.
+Examining consumes Patient File.
+Examining yields Diagnosis.
+Discharging consumes Diagnosis.
+Discharging yields Discharge Letter.
+== 1
+Admitting zooms into Examining, Registering, and Discharging, in that sequence.
+Registering consumes Referral.
+Registering yields Patient File.
+Examining consumes Patient File.
+Examining yields Diagnosis.
+Discharging consumes Diagnosis.
+Discharging yields Discharge Letter.
+
+// ================================================================ position (first, last) and parallel subprocesses of an in-zoom
+// all parallel subprocesses of the first step are first; without an in-zoom not checked
+@@ {for: {kind: process, position: first}, must: {link: agent, min: 1}}
+-> Every process that is the first subprocess of its in-zoom is handled by at least one object (agent link).
+== 0
+Assembling zooms into Mixing, Painting, and Drying, in that sequence.
+Mixer handles Mixing.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+Drying consumes Painted Part.
+Drying yields Dry Part.
+== 1
+Assembling zooms into Mixing, Painting, and Drying, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+Drying consumes Painted Part.
+Drying yields Dry Part.
+== 1
+Assembling zooms into parallel Mixing and Cutting, Painting, and Drying, in that sequence.
+Mixer handles Mixing.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Cutting consumes Sheet.
+Cutting yields Part.
+Painting consumes Primer.
+Painting yields Painted Part.
+Drying consumes Painted Part.
+Drying yields Dry Part.
+== 0
+Mixing consumes Pigment.
+Mixing yields Primer.
+
+@@ {for: {kind: object, name: Primer}, must: {link: consumption, only: {position: last}}}
+-> Every object named "Primer" is consumed only by processes that are the last subprocesses of their in-zooms (consumption link).
+== 0
+Assembling zooms into Mixing and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+== 1
+Assembling zooms into Mixing, Painting, and Drying, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+Drying consumes Painted Part.
+Drying yields Dry Part.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, name: Mixing, position: first}}}
+-> The model contains at least one process named "Mixing" that is the first subprocess of its in-zoom.
+== 0
+Assembling zooms into Mixing and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+== 1
+Assembling zooms into Painting and Mixing, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+
+// each parallel subprocess is reported
+@@ {for: {kind: process, parallel: true}, must_not: exist}
+-> No process that runs in parallel with another subprocess is allowed.
+== 0
+Assembling zooms into Mixing and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+== 2
+Assembling zooms into parallel Mixing and Cutting, and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Cutting consumes Sheet.
+Cutting yields Part.
+Painting consumes Primer.
+Painting yields Painted Part.
+
+// parallel false: also a process outside every in-zoom (Assembling)
+@@ {for: {kind: model}, must: {exists: {kind: process, parallel: false}, min: 3}}
+-> The model contains at least 3 processes that do not run in parallel with another subprocess.
+== 0
+Assembling zooms into Mixing and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Painting consumes Primer.
+Painting yields Painted Part.
+== 1
+Assembling zooms into parallel Mixing and Cutting, and Painting, in that sequence.
+Mixing consumes Pigment.
+Mixing yields Primer.
+Cutting consumes Sheet.
+Cutting yields Part.
+Painting consumes Primer.
+Painting yields Painted Part.
+
+// ================================================================ links counted in SPARQL: change, invocation, exception
+@@ {for: {kind: process}, must: {link: invocation, max: 0}}
+-> Every process invokes no process (invocation link).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+Printing invokes Binding.
+Binding consumes Page.
+Binding yields Book.
+
+@@ {for: {kind: process, name: Binding}, must: {link: invoked, with: {name: Printing}}}
+-> Every process named "Binding" is invoked by at least one process named "Printing" (invocation link).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Printing invokes Binding.
+Binding consumes Page.
+Binding yields Book.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+Binding consumes Page.
+Binding yields Book.
+
+// Rush Printing is a Printing: it invokes what Printing invokes
+@@ {for: {kind: process, name: Rush Printing}, must: {link: invocation, min: 1}}
+-> Every process named "Rush Printing" invokes at least one process (invocation link).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Printing invokes Binding.
+Binding consumes Page.
+Binding yields Book.
+Rush Printing is a Printing.
+Rush Printing consumes Fee.
+Rush Printing yields Receipt.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+Rush Printing is a Printing.
+Rush Printing consumes Fee.
+Rush Printing yields Receipt.
+
+@@ {for: {kind: process, name: Printing}, must: {link: exception, min: 1}}
+-> Every process named "Printing" has a time exception handled by at least one process (exception link).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Repairing occurs if duration of Printing exceeds 5 min.
+Repairing consumes Toner.
+Repairing yields Report.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+
+@@ {for: {kind: process, name: Repairing}, must: {link: handles_exception, only: {name: Printing}}}
+-> Every process named "Repairing" handles a time exception only of processes named "Printing" (exception link).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Repairing occurs if duration of Printing exceeds 5 min.
+Repairing consumes Toner.
+Repairing yields Report.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+Copying consumes Paper.
+Copying yields Copy.
+Repairing occurs if duration of Copying exceeds 5 min.
+Repairing consumes Toner.
+Repairing yields Report.
+
+@@ {for: {kind: process}, must: {link: change, max: 1}}
+-> Every process changes at most one object (change link).
+== 0
+Book can be available or lent.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+== 1
+Book can be available or lent.
+Card can be valid or used.
+Lending changes Book from available to lent, and Card from valid to used.
+Lending yields Loan Record.
+
+// an effect link is not a change link
+@@ {for: {kind: object, name: Book}, must: {link: change, min: 1}}
+-> Every object named "Book" is changed by at least one process (change link).
+== 0
+Book can be available or lent.
+Lending changes Book from available to lent.
+Lending yields Loan Record.
+== 1
+Lending affects Book.
+Lending yields Loan Record.
+
+@@ {for: {kind: process, has: {link: invocation}}, must: {link: result, min: 1}}
+-> Every process that invokes a process yields at least one object (result link).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Printing invokes Binding.
+Binding consumes Page.
+Binding yields Book.
+== 1
+Printing consumes Paper.
+Printing affects Printer.
+Printing invokes Binding.
+Binding consumes Page.
+Binding yields Book.
+
+@@ {for: {kind: model}, must: {exists: {kind: process, has: {link: invoked}}}}
+-> The model contains at least one process that is invoked by a process.
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Printing invokes Binding.
+Binding consumes Page.
+Binding yields Book.
+== 1
+Printing consumes Paper.
+Printing yields Page.
+
+// ================================================================ comparison of two numbers (more_than, fewer_than, as_many_as, at_least_as_many_as, at_most_as_many_as)
+@@ {for: {kind: process}, must: {link: consumption, more_than: result}}
+-> Every process consumes more objects than it yields (consumption links and result links).
+== 0
+Mixing consumes Flour.
+Mixing consumes Water.
+Mixing yields Dough.
+== 2
+Mixing consumes Flour.
+Mixing consumes Water.
+Mixing yields Dough.
+Packing consumes Box.
+Packing yields Parcel.
+Packing yields Label.
+Baking consumes Dough.
+Baking yields Bread.
+
+@@ {for: {kind: process}, must: {link: consumption, at_least_as_many_as: result}}
+-> Every process consumes at least as many objects as it yields (consumption links and result links).
+== 0
+Mixing consumes Flour.
+Mixing consumes Water.
+Mixing yields Dough.
+Baking consumes Dough.
+Baking yields Bread.
+== 1
+Packing consumes Box.
+Packing yields Parcel.
+Packing yields Label.
+
+// an object; a link counted in SPARQL (invocation)
+@@ {for: {kind: object, name: Dough}, must: {link: consumption, as_many_as: result}}
+-> Every object named "Dough" is consumed by as many processes as it is yielded by (consumption links and result links).
+== 0
+Mixing consumes Flour.
+Mixing yields Dough.
+Baking consumes Dough.
+Baking yields Bread.
+== 1
+Mixing consumes Flour.
+Mixing yields Dough.
+
+@@ {for: {kind: process, name: Mixing}, must: {link: invocation, fewer_than: consumption}}
+-> Every process named "Mixing" invokes fewer processes than it consumes (invocation links and consumption links).
+== 0
+Mixing consumes Flour.
+Mixing consumes Water.
+Mixing yields Dough.
+== 1
+Mixing consumes Flour.
+Mixing consumes Water.
+Mixing yields Dough.
+Mixing invokes Baking.
+Mixing invokes Cooling.
+Baking consumes Dough.
+Baking yields Bread.
+Cooling consumes Bread.
+Cooling yields Cool Bread.
+
+@@ {for: {kind: model}, must: {exists: {kind: object}, more_than: {kind: process}}}
+-> The model contains more objects than processes.
+== 0
+Mixing consumes Flour.
+Mixing consumes Water.
+Mixing yields Dough.
+== 1
+Mixing consumes Flour.
+Mixing yields Dough.
+Baking affects Dough.
+Cooling affects Dough.
+
+@@ {for: {kind: opd, name: SD}, must: {shows: {kind: object}, at_most_as_many_as: {kind: process}}}
+-> Every OPD named "SD" shows at most as many objects as processes.
+== 0
+OPL specification of Shop
+SD: Shop
+Ordering consumes Cart.
+Ordering yields Order.
+Shipping is environmental.
+Shipping affects Order.
+== 1
+OPL specification of Shop
+SD: Shop
+Ordering consumes Cart.
+Ordering yields Order.
+
+// ================================================================ name relations (letter case ignored; a feature by its own name)
+// {link: K}: a thing without such a link is reported
+@@ {for: {kind: process}, must: {name_contains_name_of: {link: result}}}
+-> The name of every process contains the name of an object it yields.
+== 0
+Invoice Printing consumes Order Data.
+Invoice Printing yields Invoice.
+== 1
+Invoice Printing consumes Order Data.
+Invoice Printing yields Invoice.
+Packing consumes Invoice.
+Packing yields Parcel.
+
+// exhibitor, whole, general: only things that have one are checked
+@@ {for: {kind: thing, feature: attribute}, must: {name_starts_with_name_of: exhibitor}}
+-> The name of every thing that is an attribute of a thing starts with the name of the thing that exhibits it.
+== 0
+Order exhibits Order Price.
+Pricing consumes Order.
+Pricing yields Invoice.
+== 2
+Order exhibits Price and Weight.
+Pricing consumes Order.
+Pricing yields Invoice.
+
+@@ {for: {kind: thing, is_a: Order}, must: {name_ends_with_name_of: general}}
+-> The name of every thing that is "Order" or a specialization of it ends with the name of its general.
+== 0
+Rush Order is an Order.
+Pricing consumes Order.
+Pricing yields Invoice.
+== 1
+Express Delivery is an Order.
+Pricing consumes Order.
+Pricing yields Invoice.
+
+@@ {for: {kind: thing, part_of: Car}, must: {name_starts_with_name_of: whole}}
+-> The name of every thing that is a part of "Car" starts with the name of the thing it is a part of.
+== 0
+Car consists of Car Engine.
+Driving requires Car.
+Driving yields Distance.
+== 1
+Car consists of Engine.
+Driving requires Car.
+Driving yields Distance.
+
+// reported once: at the singular, or at the first name in alphabetical order
+@@ {for: {kind: object}, must: {no_similar_name: true}}
+-> The name of every object differs from the name of every other object by more than a final s (or es) or letter case.
+== 0
+Lending consumes Book.
+Lending yields Loan Record.
+== 1
+Lending consumes Book.
+Lending yields Books.
+== 1
+Packing consumes Box.
+Packing yields Boxes.
+== 1
+Printing consumes PDF File.
+Printing yields Pdf File.
+
+@@ {for: {kind: object}, must: {no_similar_name: final_s}}
+-> The name of every object differs from the name of every other object by more than a final s (or es).
+== 0
+Printing consumes PDF File.
+Printing yields Pdf File.
+== 1
+Lending consumes Book.
+Lending yields Books.
+
+// the selector field feature: exhibited by a thing (true, false, attribute, operation)
+@@ {for: {kind: thing, feature: true}, must_not: exist}
+-> No thing that is a feature of a thing is allowed.
+== 0
+Pricing consumes Order.
+Pricing yields Invoice.
+== 2
+Order exhibits Price and Weight.
+Pricing consumes Order.
+Pricing yields Invoice.
+
+// ================================================================ shown in OPDs (shown_in: labels or parent; needs OPD paragraphs)
+@@ {for: {kind: object, in: SD1}, must: {shown_in: SD}}
+-> Every object shown in SD1 is shown in SD.
+== 0
+OPL specification of Clinic
+SD: Clinic
+Doctor handles Treating.
+Treating consumes Referral.
+Treating yields Prescription.
+SD1: Treating in-zoomed
+SD is refined by in-zooming Treating in SD1.
+Treating zooms into Examining and Prescribing, in that sequence.
+Doctor handles Examining.
+Doctor handles Prescribing.
+Examining consumes Referral.
+Examining yields Prescription.
+Prescribing affects Prescription.
+== 1
+OPL specification of Clinic
+SD: Clinic
+Doctor handles Treating.
+Treating consumes Referral.
+Treating yields Prescription.
+SD1: Treating in-zoomed
+SD is refined by in-zooming Treating in SD1.
+Treating zooms into Examining and Prescribing, in that sequence.
+Doctor handles Examining.
+Doctor handles Prescribing.
+Examining consumes Referral.
+Examining yields Diagnosis.
+Prescribing consumes Diagnosis.
+Prescribing yields Prescription.
+// without OPD paragraphs not checked
+== 0
+Doctor handles Treating.
+Treating consumes Referral.
+Treating yields Prescription.
+
+@@ {for: {kind: object}, must: {shown_in: parent}}
+-> Every object is shown also in the parent OPD of every OPD it is shown in.
+== 0
+OPL specification of Clinic
+SD: Clinic
+Doctor handles Treating.
+Treating consumes Referral.
+Treating yields Prescription.
+SD1: Treating in-zoomed
+SD is refined by in-zooming Treating in SD1.
+Treating zooms into Examining and Prescribing, in that sequence.
+Doctor handles Examining.
+Doctor handles Prescribing.
+Examining consumes Referral.
+Examining yields Prescription.
+Prescribing affects Prescription.
+== 1
+OPL specification of Clinic
+SD: Clinic
+Doctor handles Treating.
+Treating consumes Referral.
+Treating yields Prescription.
+SD1: Treating in-zoomed
+SD is refined by in-zooming Treating in SD1.
+Treating zooms into Examining and Prescribing, in that sequence.
+Doctor handles Examining.
+Doctor handles Prescribing.
+Examining consumes Referral.
+Examining yields Diagnosis.
+Prescribing consumes Diagnosis.
+Prescribing yields Prescription.
+
+// ================================================================ cycles of invocation links (2 to 5 processes; a process that invokes itself is not counted)
+@@ {for: {kind: process}, must: {no_cycle: invocation}}
+-> Every process is on no cycle of invocation links through other processes (2 to 5 processes; a process that invokes itself is not counted).
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Binding consumes Page.
+Binding yields Book.
+Printing invokes Binding.
+== 2
+Printing consumes Paper.
+Printing yields Page.
+Binding consumes Page.
+Binding yields Book.
+Printing invokes Binding.
+Binding invokes Printing.
+== 3
+Printing consumes Paper.
+Printing yields Page.
+Binding consumes Page.
+Binding yields Book.
+Printing invokes Binding.
+Binding invokes Checking.
+Checking invokes Printing.
+Checking consumes Book.
+Checking yields Report.
+== 0
+Printing consumes Paper.
+Printing yields Page.
+Binding consumes Page.
+Binding yields Book.
+Printing invokes itself.
+
+// zoomed: the in-zoomed process of a subprocess
+@@ {for: {kind: process, subprocess_of: Assembling}, must: {name_ends_with_name_of: zoomed}}
+-> The name of every process that is a subprocess of "Assembling" ends with the name of the process it is a subprocess of.
+== 0
+Assembling zooms into Part Assembling and Box Assembling, in that sequence.
+Part Assembling consumes Part.
+Part Assembling yields Unit.
+Box Assembling consumes Unit.
+Box Assembling yields Boxed Unit.
+== 1
+Assembling zooms into Part Assembling and Boxing, in that sequence.
+Part Assembling consumes Part.
+Part Assembling yields Unit.
+Boxing consumes Unit.
+Boxing yields Boxed Unit.

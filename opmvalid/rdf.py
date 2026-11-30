@@ -1020,6 +1020,19 @@ class Builder:
                             g.add((snode, OPM.processSentence, g.value(node, OPM.sentence)))
             for obj in interim:
                 g.add((self.thing(obj), OPM.interimOf, pnode))
+            # Annex A: a list of refinees ends with "in that sequence", unless all of them are parallel
+            # ("zooms into parallel A and B"); without it the order is not stated. OPCloud: "in that time sequence".
+            sentence = g.value(node, OPM.sentence)
+            if not (len(steps) == 1 and len(steps[0]) > 1) and \
+                    not re.search(r"\bin that (?:time )?sequence\b", str(g.value(sentence, OPM.text))):
+                defect = self.new("d")
+                g.add((defect, RDF.type, OPM.Defect))
+                g.add((defect, OPM.violates, Literal("OPM-14-041" if self.kind[process] == {"object"}
+                                                     else "OPM-14-035")))
+                g.add((defect, OPM.sentence, sentence))
+                g.add((defect, OPM.detail, Literal(
+                    'the list does not end with ", in that sequence", so it states no order; parallel ones are '
+                    'written "zooms into parallel A and B"')))
             # links attached to the contour of the in-zoomed process apply to its subprocesses (14.2.2.4.1):
             # those written in the OPD of the in-zoom; without OPD paragraphs every link of the process may be one
             child = g.value(node, OPM.childOPD)
@@ -1068,7 +1081,7 @@ class Builder:
             g.add((parent, OPM.refinee, sub))
         # "Attribute of X is v." (11.3) declares v as a possible value of the attribute, unless X is a
         # specialization or an instance whose general or class gives the attribute its possible values (10.3.4.3,
-        # 10.3.5.1): then the sentence uses a value, and OPM-9-036 checks it against the inherited ones (A-013)
+        # 10.3.5.1): then the sentence uses a value, and OPM-9-036 checks it against the inherited ones
         valued = {feat for feat, _, _ in self.values} | {owner for (owner, _), st in self.states.items()
                                                          if (st, OPM.declared, Literal(True)) in g}
         for feat, value, sentence in self.values:

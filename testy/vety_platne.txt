@@ -21,6 +21,9 @@ iso	states_mark	-	States draft and approved of Report are initial.
 iso	single_state	-	Lamp is lit.
 iso	state_enum	-	Museum Guest can be inside the hall or out of the hall.
 # 9.1 transforming links; 8.1.1 procedural sentences
+iso	consumption	-	Bulletin Publishing consumes Draft.
+iso	result	-	Proof Reading yields Brand Report.
+iso	consumption	-	Island Mapping consumes Origin Data and Margin Note.
 iso	consumption	OPM-9-006, OPM-9-002, OPM-8-001	Printing consumes Paper.
 iso	result	OPM-9-014, OPM-9-002	Printing yields Page.
 iso	effect	OPM-9-020, OPM-9-002	Printing affects Printer.

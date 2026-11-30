@@ -375,6 +375,30 @@ opms:OPM-14-020 a sh:NodeShape ; opm:rule "OPM-14-020" ; opm:profile "both" ;
         sh:select """SELECT $this WHERE { $this opm:refinee+ $this }""" ] ;
     sh:severity sh:Violation .
 
+opms:OPM-14-036 a sh:NodeShape ; opm:rule "OPM-14-036" ; opm:profile "both" ;
+    sh:targetClass opm:Refinement ;
+    sh:sparql [ sh:prefixes opms:prefixes ; sh:message "in-zoomed process without an in-zoom sentence" ;
+        sh:select """
+            SELECT $this WHERE {
+                $this opm:kind "in-zooming" ; opm:refines ?thing ; opm:child ?child .
+                ?thing a opm:Process .
+                FILTER NOT EXISTS { ?zoom a opm:InZoom ; opm:refines ?thing }
+                FILTER NOT EXISTS { ?other a opm:InZoom ; opm:childOPD ?child }
+            }""" ] ;
+    sh:severity sh:Violation .
+
+opms:OPM-14-039 a sh:NodeShape ; opm:rule "OPM-14-039" ; opm:profile "both" ;
+    sh:targetClass opm:Refinement ;
+    sh:sparql [ sh:prefixes opms:prefixes ; sh:message "in-zoomed object without an in-zoom sentence" ;
+        sh:select """
+            SELECT $this WHERE {
+                $this opm:kind "in-zooming" ; opm:refines ?thing ; opm:child ?child .
+                ?thing a opm:Object .
+                FILTER NOT EXISTS { ?zoom a opm:InZoom ; opm:refines ?thing }
+                FILTER NOT EXISTS { ?other a opm:InZoom ; opm:childOPD ?child }
+            }""" ] ;
+    sh:severity sh:Violation .
+
 opms:OPM-14-050 a sh:NodeShape ; opm:rule "OPM-14-050" ; opm:profile "both" ;
     sh:targetClass opm:ProceduralLink ;
     sh:sparql [ sh:prefixes opms:prefixes ; sh:message "link of an in-zoomed process has no counterpart in the OPD of the in-zoom" ;

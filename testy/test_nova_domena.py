@@ -1,10 +1,5 @@
-"""Test on a new domain (book lending), written after the test sets and not taken from them: one valid model,
-one mutation at a time with the expected codes written down before the first run, and the command line (exit
-codes, JSON, Turtle, files with a byte order mark or CRLF line endings, an empty file).
-
-First run: 23 of 28 as expected. Found: a file with a BOM was unreadable, OPM-8-002 missed a
-subprocess that transforms nothing, OPM-8-004 missed a change and an effect of one object (fixed); one
-expectation was wrong (OPM-12-002, see the case).
+"""Test on a new domain (book lending): one valid model, one mutation at a time with the expected codes, and the
+command line (exit codes, JSON, Turtle, a byte order mark, CRLF line endings, an empty file, --version, a folder).
 
 Usage (in the repository root): python testy/test_nova_domena.py
 """
@@ -17,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
-from opmvalid import validate  # noqa: E402
+from opmvalid import VERSION, validate  # noqa: E402
 
 BASE = """OPL specification of Book Lending
 SD: Book Lending
@@ -181,6 +176,33 @@ rc, out, err = cli(str(empty))
 expect("empty file: error EMPTY, exit 1, no crash", rc == 1 and "EMPTY" in out and "Traceback" not in err,
        f"rc={rc} {out[-300:]} {err[-300:]}")
 print(f"      empty file -> exit {rc}: {out.strip().splitlines()[-1] if out.strip() else err.strip()[-200:]}")
+
+# the version: --version, the field validator of every report, the summary of the text report
+rc, out, err = cli("--version")
+expect("--version: the version, exit 0", rc == 0 and out.strip() == f"OPM validator {VERSION}", f"rc={rc} {out} {err}")
+rc, out, err = cli(str(valid), "--humans", "Librarian", "--format", "json")
+rc2, out2, _ = cli(str(valid), "--humans", "Librarian")
+expect("the version in the JSON report and in the text summary",
+       json.loads(out)["validator"] == VERSION and f"OPM validator {VERSION}: " in out2, out2[-300:])
+
+# a folder: every *.opl in it and below it, one report per file; exit 1 when any has an error
+folder = tmp / "folder"
+(folder / "sub").mkdir(parents=True)
+(folder / "a.opl").write_text(BASE + "\n", encoding="utf-8")
+(folder / "sub" / "b.opl").write_text(BASE + "\nLending consumes\n", encoding="utf-8")
+rc, out, err = cli(str(folder), "--humans", "Librarian", "--format", "json")
+data = json.loads(out) if rc in (0, 1) else {}
+files = [(f["file"], f["report"]["errors"] > 0) for f in data.get("files", [])]
+expect("a folder (JSON): the version and the reports by path, exit 1 for the error in sub/b.opl",
+       rc == 1 and data.get("validator") == VERSION and files == [("a.opl", False), ("sub/b.opl", True)],
+       f"rc={rc} {files} {err[-300:]}")
+rc, out, err = cli(str(folder), "--humans", "Librarian")
+expect("a folder (text): each report headed by its path",
+       rc == 1 and "== a.opl\n" in out and "== sub/b.opl\n" in out, out[-400:])
+rc, out, err = cli(str(folder), "--turtle", str(tmp / "x.ttl"))
+expect("a folder with --turtle: exit 2 and why", rc == 2 and "--turtle needs one model" in err, f"rc={rc} {err}")
+rc, out, err = cli(str(tmp / "sub_empty_folder_missing"))
+expect("a missing path: exit 2", rc == 2, f"rc={rc}")
 
 print(f"\nTOTAL ok {ok}, bad {bad}")
 sys.exit(1 if bad else 0)

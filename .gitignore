@@ -4,3 +4,6 @@ __pycache__/
 venv/
 nastroje/
 iso/
+.env
+.ai_cache/
+domeny/local/

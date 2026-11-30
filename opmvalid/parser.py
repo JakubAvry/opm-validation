@@ -1,15 +1,10 @@
-"""Reading OPL text: paragraphs, sentences, and the parse of each sentence by the grammar opl.lark.
-
-The parser never repairs or guesses: a sentence the grammar cannot read is reported with
-its line, the column where reading stopped and what was expected there; the rest of the model is read on.
-
-Input: plain OPL text, one or more sentences per line, optionally divided into OPD
-paragraphs. Accepted paragraph labels: "SD: name", "SD1: name" (Table 26 of the norm) and "# SD" (OPCloud
-export). Optional title "OPL specification of <System>" and "End of OPL specification of <System>".
-Leading sentence numbers ("12. ") of OPCloud exports are dropped.
+"""Reading OPL text: paragraphs ("SD: name", "SD1: name", "# SD"), sentences, and the parse of each by opl.lark.
+Nothing is repaired or guessed: an unreadable sentence is reported with the column where reading stopped and what
+was expected there.
 """
 from __future__ import annotations
 
+import copy
 import re
 import sys
 from dataclasses import dataclass, field
@@ -49,9 +44,38 @@ class Document:
     title: str | None = None
 
 
+KEYWORD = re.compile(r'"([a-z][a-z\-]*)"(?!i)')        # a literal word of the grammar ("in", "consumes")
+WORD_CHARS = r"\w#&'’\/+\-"                             # the characters the terminals of opl.lark take as a word
+KEYWORDS: dict = {}                                     # terminal name -> its word (for readable)
+
+
+def bounded(text: str) -> str:
+    """The grammar with every literal word of its rules made a terminal that starts and ends at a word boundary.
+    The dynamic_complete lexer also tries shortened matches of a terminal, and a shortened match does not see what
+    follows it, so the end boundary of NAME is not kept: "Bulletin Publishing" could be read as the name "Bullet",
+    the word "in" and the unit "Publishing". A word that must start at a word boundary cannot start inside
+    "Bulletin". The names start with an underscore, so the words stay out of the tree as literal words do."""
+    lines = []
+    for line in text.splitlines():
+        code, sep, comment = line.partition("//")
+        if re.match(r"\s*[A-Z_][A-Z0-9_]*(?:\.\d+)?\s*:", code):      # a terminal definition stays as written
+            lines.append(line)
+            continue
+
+        def terminal(m: re.Match) -> str:
+            name = "_KW_" + m.group(1).upper().replace("-", "_")
+            KEYWORDS[name] = m.group(1)
+            return name
+
+        lines.append(KEYWORD.sub(terminal, code) + sep + comment)
+    lines += [f"{name}: /(?<![{WORD_CHARS}]){re.escape(word)}(?![{WORD_CHARS}])/"
+              for name, word in sorted(KEYWORDS.items())]
+    return "\n".join(lines) + "\n"
+
+
 @lru_cache(maxsize=1)
 def grammar() -> Lark:
-    return Lark((HERE / "opl.lark").read_text(encoding="utf-8"), start="start", parser="earley",
+    return Lark(bounded((HERE / "opl.lark").read_text(encoding="utf-8")), start="start", parser="earley",
                 lexer="dynamic_complete", ambiguity="resolve", propagate_positions=True)
 
 
@@ -83,18 +107,30 @@ def plural(obj: Tree) -> bool:
     return False
 
 
-def parse_sentence(text: str, line: int = 1, column: int = 1, opd: str | None = None) -> Sentence:
-    s = Sentence(line, column, text, opd)
+@lru_cache(maxsize=20000)
+def parsed(text: str) -> tuple:
+    """The tree and dialect of a sentence text, or where it stops (position in the text, expected words). Kept: a
+    text read once is not parsed again (the same sentence in several models, a model checked again after a change);
+    parse_sentence hands out copies."""
     try:
-        s.tree = grammar().parse(text)
-        s.dialect = dialect_of(s.tree)
+        tree = grammar().parse(text)
+        return tree, frozenset(dialect_of(tree)), None
     except UnexpectedEOF as e:                 # the sentence ended too early
-        s.error = {"column": column + len(text), "near": "", "expected": readable(e.expected)}
+        return None, None, (len(text), readable(e.expected))
     except UnexpectedInput as e:
         pos = getattr(e, "pos_in_stream", None)
         pos = pos if isinstance(pos, int) and pos >= 0 else max(getattr(e, "column", 1), 1) - 1
-        s.error = {"column": column + pos, "near": text[pos:pos + 30],
-                   "expected": readable(getattr(e, "allowed", None) or getattr(e, "expected", None) or [])}
+        return None, None, (pos, readable(getattr(e, "allowed", None) or getattr(e, "expected", None) or []))
+
+
+def parse_sentence(text: str, line: int = 1, column: int = 1, opd: str | None = None) -> Sentence:
+    s = Sentence(line, column, text, opd)
+    tree, dialect, error = parsed(text)
+    if tree is not None:
+        s.tree, s.dialect = copy.deepcopy(tree), set(dialect)
+    else:
+        pos, expected = error
+        s.error = {"column": column + pos, "near": text[pos:pos + 30], "expected": list(expected)}
     return s
 
 
@@ -107,7 +143,7 @@ def readable(terminals) -> list:
              "MEXPR": "<expression>", "RELOP": "<relation>"}
     out = []
     for name in terminals:
-        word = kinds.get(name)
+        word = kinds.get(name) or KEYWORDS.get(name)
         if word is None:
             try:
                 word = grammar().get_terminal(name).pattern.value

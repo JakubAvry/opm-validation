@@ -260,6 +260,61 @@ Drying consumes Raw Leaf.
 Brewing consumes tea Leaf.
 Brewing yields Tea.
 
+// an in-zoom list without ", in that sequence" (Annex A A.4.7.4): read, but it states no order (a wording defect);
+// all parallel ("zooms into parallel A and B") needs none
+== OPM-14-035
+Brewing zooms into Heating and Pouring.
+Heating affects Water.
+Pouring affects Cup.
+
+== -
+Brewing zooms into parallel Heating and Pouring.
+Heating affects Water.
+Pouring affects Cup.
+
+== OPM-14-041
+Brewing requires Kettle.
+Brewing affects Water.
+Kettle zooms into Lid and Base.
+
+// an in-zooming refinement without an in-zoom sentence: the subprocesses (parts) are not stated (14.2.1.3)
+== OPM-14-036 | humans=Assembler
+OPL specification of Assembling
+SD: Product Assembling
+Assembler handles Assembling.
+Assembling affects Product.
+Product can be unscrewed, screwed, or done.
+SD1: Assembling in-zoomed
+SD is refined by in-zooming Assembling in SD1.
+Assembler handles Screwing.
+Screwing changes Product from unscrewed to screwed.
+Assembler handles Painting.
+Painting changes Product from screwed to done.
+
+== - | humans=Assembler
+OPL specification of Assembling
+SD: Product Assembling
+Assembler handles Assembling.
+Assembling affects Product.
+Product can be unscrewed, screwed, or done.
+SD1: Assembling in-zoomed
+SD is refined by in-zooming Assembling in SD1.
+Assembling zooms into Screwing and Painting, in that sequence.
+Assembler handles Screwing.
+Screwing changes Product from unscrewed to screwed.
+Assembler handles Painting.
+Painting changes Product from screwed to done.
+
+== OPM-14-039 | humans=Driver
+OPL specification of Car
+SD: Car Driving
+Driver handles Driving.
+Driving requires Car.
+Driving yields Distance.
+SD1: Car in-zoomed
+SD is refined by in-zooming Car in SD1.
+Car consists of Engine and Wheels.
+
 // paragraphs: label, root label, title, order (14.2.2.6); the paragraph cases below also show the accepted
 // paragraph input (OPM-14-076, OPM-14-077), named by covers=
 == OPM-14-076

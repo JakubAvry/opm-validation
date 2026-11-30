@@ -1,16 +1,9 @@
-"""SHACL shapes from the catalogue: katalog/pravidla.yaml (field "shape") -> opmvalid/tvary.ttl, and the status of
-every checked rule.
+"""SHACL shapes from the catalogue: the field shape of katalog/pravidla.yaml -> opmvalid/tvary.ttl, and the status of
+every rule (implemented when its shape exists; a grammar rule when a test shows it).
 
-The catalogue is the single source: a shape is written in the record of its rule and the Turtle file
-is generated. A rule checked by SHACL either has its own shape or names the shapes it shares in check.plan
-("Shared shape of OPM-x-y"); its check.status is "implemented" exactly when all of them exist. A rule checked by
-the grammar (and the checks of opmvalid/syntax.py) is "implemented" exactly when a test shows it: a valid sentence
-of testy/vety_platne.txt names it, or a case of testy/vety_neplatne.txt expects its code or names it in covers=.
-
-Usage (in the repository root):
-  python katalog/tvary.py --check   generated text equals opmvalid/tvary.ttl, statuses agree (exit 0 / 1)
-  python katalog/tvary.py --write   write opmvalid/tvary.ttl and set check.status in the catalogue
-  python katalog/tvary.py --list    also list the grammar rules without a test
+  python katalog/tvary.py --check   the generated text equals opmvalid/tvary.ttl (exit 0 / 1)
+  python katalog/tvary.py --write   write opmvalid/tvary.ttl and the statuses
+  python katalog/tvary.py --list    also the grammar rules without a test
 """
 from __future__ import annotations
 

@@ -5998,7 +5998,7 @@ rules:
       Table 23 has errors in its sentences (N-042); the grammar follows the corrected forms. Event fans,
       the agent event fan and the condition fans (occurs if / handles ... if / requires that) are read and
       converted (one link per process of the fan). The converter reports this entry when the object named after "which" or
-      after "the occurring process consumes / affects" is not the object of the event or condition (A-012).
+      after "the occurring process consumes / affects" is not the object of the event or condition.
 
   # ---------------------------------------------------------------- 12.7 Probabilities
 
@@ -7950,7 +7950,9 @@ rules:
     tests: []
     note: >-
       Wording differs between the clause, the figures and Annex A (N-048); OPCloud writes "<P> from SD zooms in
-      SD1 into ..., which occur in that time sequence" (OPCloud profile).
+      SD1 into ..., which occur in that time sequence" (OPCloud profile). A list without ", in that sequence"
+      (and not all parallel, "zooms into parallel A and B") is read, but reported as a wording defect of the
+      sentence: it states no order (Annex A A.4.7.4).
 
   - id: OPM-14-036
     iso: 14.2.1.3
@@ -7961,9 +7963,32 @@ rules:
     category: 5
     rule: "The context of an in-zoomed process holds its subprocesses (parts) and possibly interim objects (attributes)."
     check:
-      by: none
-      reason: "Definition; the RDF model treats subprocesses as parts of the in-zoomed process."
-    severity: null
+      by: shacl
+      core: false
+      plan: >-
+        A refinement sentence "<Parent> is refined by in-zooming <Process> in <Child>." states an in-zoom; the
+        subprocesses of the in-zoomed process are stated by its in-zoom sentence "<Process> zooms into <A> and <B>, in
+        that sequence." (14.2.1.3). An in-zooming refinement of a process for which the text has no in-zoom sentence
+        is reported at the refinement sentence (when the child OPD in-zooms another thing, OPM-14-069 reports
+        it instead): the subprocesses are not stated, and the checks that need them
+        cannot run. SHACL-SPARQL.
+      status: implemented
+    shape: |
+      opms:OPM-14-036 a sh:NodeShape ; opm:rule "OPM-14-036" ; opm:profile "both" ;
+          sh:targetClass opm:Refinement ;
+          sh:sparql [ sh:prefixes opms:prefixes ; sh:message "in-zoomed process without an in-zoom sentence" ;
+              sh:select """
+                  SELECT $this WHERE {
+                      $this opm:kind "in-zooming" ; opm:refines ?thing ; opm:child ?child .
+                      ?thing a opm:Process .
+                      FILTER NOT EXISTS { ?zoom a opm:InZoom ; opm:refines ?thing }
+                      FILTER NOT EXISTS { ?other a opm:InZoom ; opm:childOPD ?child }
+                  }""" ] ;
+          sh:severity sh:Violation .
+    severity: E
+    message: >-
+      "{sentence}" in-zooms "{thing}" in {child}, but no sentence "{thing} zooms into ..." states its subprocesses.
+    hint: "Add the in-zoom sentence to {child}: \"{thing} zooms into <Subprocess A> and <Subprocess B>, in that sequence.\""
     tests: []
 
   - id: OPM-14-037
@@ -8005,9 +8030,32 @@ rules:
     category: 5
     rule: "Object in-zooming exposes the constituent objects as parts, possibly with interim processes as operations."
     check:
-      by: none
-      reason: "Definition."
-    severity: null
+      by: shacl
+      core: false
+      plan: >-
+        A refinement sentence "<Parent> is refined by in-zooming <Object> in <Child>." states an in-zoom; the
+        parts of the in-zoomed object are stated by its in-zoom sentence "<Object> zooms into <A> and <B>, in
+        that sequence." (14.2.1.3). An in-zooming refinement of a object for which the text has no in-zoom sentence
+        is reported at the refinement sentence (when the child OPD in-zooms another thing, OPM-14-069 reports
+        it instead): the parts are not stated, and the checks that need them
+        cannot run. SHACL-SPARQL.
+      status: implemented
+    shape: |
+      opms:OPM-14-039 a sh:NodeShape ; opm:rule "OPM-14-039" ; opm:profile "both" ;
+          sh:targetClass opm:Refinement ;
+          sh:sparql [ sh:prefixes opms:prefixes ; sh:message "in-zoomed object without an in-zoom sentence" ;
+              sh:select """
+                  SELECT $this WHERE {
+                      $this opm:kind "in-zooming" ; opm:refines ?thing ; opm:child ?child .
+                      ?thing a opm:Object .
+                      FILTER NOT EXISTS { ?zoom a opm:InZoom ; opm:refines ?thing }
+                      FILTER NOT EXISTS { ?other a opm:InZoom ; opm:childOPD ?child }
+                  }""" ] ;
+          sh:severity sh:Violation .
+    severity: E
+    message: >-
+      "{sentence}" in-zooms "{thing}" in {child}, but no sentence "{thing} zooms into ..." states its parts.
+    hint: "Add the in-zoom sentence to {child}: \"{thing} zooms into <Part A> and <Part B>, in that sequence.\""
     tests: []
 
   - id: OPM-14-040
@@ -8040,6 +8088,9 @@ rules:
     message: "Not a valid in-zoom sentence: \"{sentence}\" ({detail})."
     hint: "List the constituent objects in their order and end with \", in that sequence\"."
     tests: []
+    note: >-
+      A list without ", in that sequence" is read, but reported as a wording defect of the sentence: it states no
+      order (Annex A A.4.7.4).
 
   # ---------------------------------------------------------------- 14.2.2.1-14.2.2.2 Implicit invocation
 

@@ -1,17 +1,6 @@
-"""Checks of the OPL text that the grammar itself cannot express (catalogue entries with check.by = grammar).
-
-1. explain(sentence): an unreadable sentence is reported with the catalogue entry of the sentence form it was meant
-   to be, recognised by its reserved words ("consumes" -> OPM-9-006 consumption sentence, "initiates ..., which
-   yields" -> OPM-8-013 no result event, ...), with where reading stopped and what was expected there. A name or a
-   state written with the wrong capitals (OPM-7-004, OPM-7-021) is recognised by reading the sentence again with
-   those words re-capitalised. Nothing is repaired: the sentence stays unread and is not converted;
-   the second reading only chooses the explanation. Without a recognisable form the code is SYNTAX.
-2. document(doc, profile): the root paragraph label (OPM-14-066), the title of a whole-system specification
-   (OPM-14-078, W, ISO profile; OPCloud exports have none) and the breadth-first order of paragraphs (OPM-14-079, W).
-
-Checks inside a readable sentence (the same object twice in an event sentence, "P invokes P") are made while
-converting it (rdf.Builder.same_object, opm:Defect); links with AND semantics in separate sentences (OPM-12-002) are
-a SHACL shape.
+"""Checks outside the grammar: an unreadable sentence gets the code of the form it was meant to be (by its words,
+"consumes" -> OPM-9-006; wrong capitals -> OPM-7-004, OPM-7-021), and the paragraphs are checked (root label,
+title, order). Nothing is repaired.
 """
 from __future__ import annotations
 
@@ -70,9 +59,11 @@ STATE_BEFORE = {"from", "to", "be", "or", "state", "is"}     # words after which
 
 @lru_cache(maxsize=1)
 def reserved() -> frozenset:
-    """The literal words of the grammar (consumes, of, from, ...): never part of a name or a state run."""
-    words = set()
-    for t in parser.grammar().terminals:
+    """The literal words of the grammar (consumes, of, from, ...): never part of a name or a state run. The lower-case
+    ones are terminals with a word boundary (parser.KEYWORDS), the others string terminals."""
+    terminals = parser.grammar().terminals                  # builds the grammar, which fills parser.KEYWORDS
+    words = {w.lower() for w in parser.KEYWORDS.values()}
+    for t in terminals:
         p = t.pattern
         if type(p).__name__ == "PatternStr" and re.fullmatch(r"[A-Za-z\-]+", p.value):
             words.add(p.value.lower())

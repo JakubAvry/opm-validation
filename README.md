@@ -9,9 +9,10 @@ OPL → parser (Lark, gramatika podle Annex A) → RDF (ontologie podle Annex C)
 
 - `katalog/pravidla.yaml`: jediný zdroj pravidel (509 záznamů, každé „shall“ a „should“ normy); generují se z něj
   tvary SHACL (`opmvalid/tvary.ttl`) i texty hlášení.
-- Kontrola: gramatika (115 pravidel) a SHACL (117 pravidel ve 51 tvarech: 30 Core, 21 SPARQL).
+- Kontrola: gramatika (115 pravidel) a SHACL (119 pravidel v 53 tvarech: 30 Core, 23 SPARQL).
 - Profily `iso` (výchozí) a `opcloud` (znění vět OPCloudu a jeho dvě pravidla navíc).
 - Závažnost: E (shall), W (should), I (informace).
+- Doménová pravidla: vlastní pravidla nad normou, i zadaná anglickou větou (níže).
 
 Popis, doklad správnosti a seznam tvarů a nálezů v normě: [`zprava/OPL_SHACL_validation.pdf`](zprava/OPL_SHACL_validation.pdf).
 
@@ -20,14 +21,38 @@ Popis, doklad správnosti a seznam tvarů a nálezů v normě: [`zprava/OPL_SHAC
 Python 3.10+, `pip install -r requirements.txt`.
 
 ```
-python -m opmvalid.web [--port 8766] [--no-browser]
+python -m opmvalid.web [--port 8766] [--no-browser] [--timeout 120] [--ai-max-usd 1]
 python -m opmvalid model.opl [--profile iso|opcloud] [--format text|json] [--humans "A, B"] [--turtle out.ttl]
+                             [--domain domeny/knihovna.yaml ...]
+python -m opmvalid slozka/ [--format json]    # každý *.opl ve složce i podsložkách, výsledek po souborech
+python -m opmvalid --version
 python katalog/pravidlo.py 9-036 [--run]      # jedno pravidlo: katalog, tvar SHACL, testy
 ```
 
 - `--humans`: kdo v modelu je člověk (pravidla o agentovi a nástroji); bez něj se tato pravidla nekontrolují.
 - Návratový kód: 0 bez chyb, 1 chyby, 2 vstup nejde přečíst.
-- API: `POST /api/check`, JSON `{"text": "...", "profile": "iso", "humans": ["Operator"]}` → hlášení jako JSON.
+- Výsledek v JSON nese verzi validátoru (`"validator": "2.0"`), textový souhrn také.
+- API: `POST /api/check`, JSON `{"text": "...", "profile": "iso", "humans": ["Operator"], "domain": ["knihovna"]}`
+  → hlášení jako JSON; `domain` jsou jména sad (nepovinné).
+
+## Doménová pravidla
+
+Vlastní pravidla nad normou: sada v YAML (`domeny/<jméno>.yaml`, ukázka `domeny/knihovna.yaml`, vlastní sady
+v `domeny/local/`). Norma se nemění, hlášení sady mají její kód (`LIB-001`).
+
+```
+python -m opmvalid model.opl --domain domeny/knihovna.yaml
+python -m opmvalid.domena check domeny/knihovna.yaml    # testy pravidel sady
+python -m opmvalid.domena add domeny/local/moje.yaml "Every process must yield something." [--write]
+python -m opmvalid.domena --help                        # list, show, export, další volby
+```
+
+- Pravidlo je `spec` (šablona, SHACL vyrobí program; přehled v [`domeny/SABLONY.md`](domeny/SABLONY.md)), nebo
+  `shape` (tvar SHACL napsaný přímo). Každé má testovací modely `ok` a `fail`.
+- `add`: AI převede anglickou větu na šablonu, mimo šablony na žádost napíše tvar SHACL (`--shape`); zapíše se jen
+  pravidlo, jehož testy projdou. Klíč `OPENAI_API_KEY` (prostředí nebo `.env`), model v `opmvalid/domena_ai.py`.
+- Web: výběr sady u kontroly, správa sad na `/pravidla` (tam se zakládá i nová sada; nebo kopie `knihovna.yaml`
+  s jiným `domain` a `prefix`).
 
 ## Testy
 
@@ -37,7 +62,8 @@ python testy/vse.py [--jena]
 
 Platné věty (`testy/vety_platne.txt`), neplatné modely s očekávanými kódy, jeden na každý tvar SHACL
 (`testy/vety_neplatne.txt`), model z nové domény, web proti CLI, převod do RDF, 18 modelů z OPCloudu
-(`testy/reference/`).
+(`testy/reference/`), doménové sady a šablony (`testy/test_domena.py`, `testy/domena/sablony.txt`), vrstva AI
+bez sítě (`testy/test_domena_ai.py`).
 
 Volitelné, jinak se přeskočí:
 - `katalog/pokryti.py` a citace normy v `pravidlo.py` čtou text normy po stranách (`iso/sNNN.txt`, v `.gitignore`).
@@ -49,8 +75,10 @@ Volitelné, jinak se přeskočí:
 ## Struktura
 
 ```
-opmvalid/   parser.py, opl.lark, rdf.py, ontologie.ttl, tvary.ttl, validate.py, syntax.py, web.py, __main__.py
+opmvalid/   parser.py, opl.lark, rdf.py, ontologie.ttl, tvary.ttl, validate.py, syntax.py, web.py, __main__.py,
+            domena.py (sady), sablony.py (šablony -> SHACL), domena_ai.py (věta -> pravidlo)
 katalog/    pravidla.yaml, tvary.py (generuje tvary SHACL), pravidlo.py, pokryti.py, iso_text.py
+domeny/     sady doménových pravidel (knihovna.yaml; local/ vlastní), SABLONY.md
 testy/      testy a jejich data
 zprava/     zpráva v PDF
 ```

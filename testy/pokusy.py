@@ -1,7 +1,5 @@
-"""Hand experiments as data (from the testing guide): one edit of testy/ukazka_platny.opl each, with the
-E and W codes it must give. testy/test_web.py runs every one through the web page and the API.
-
-The base model and most edits are those of testy/test_nova_domena.py (expectations written before its first run).
+"""Experiments as data: one edit of testy/ukazka_platny.opl each, with the E and W codes it must give;
+testy/test_web.py runs every one through the web page and the API.
 """
 from __future__ import annotations
 

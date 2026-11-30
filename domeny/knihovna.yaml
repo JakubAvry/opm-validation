@@ -1,0 +1,96 @@
+# Domain rule set (example): book lending. The rules are added to the rules of ISO 19450:
+#   python -m opmvalid testy/ukazka_platny.opl --domain domeny/knihovna.yaml
+# Format: opmvalid/domena.py. A rule is a spec (a template of opmvalid/sablony.py: the program writes the SHACL
+# shape, the reading and the default message and hint) or a SHACL shape written directly (field shape; the
+# prefixes sh:, opm:, opms:, rdf:, rdfs:, xsd:, owl: and dom: are declared for it). The reading is checked against
+# the spec when the set is loaded.
+
+domain: knihovna
+prefix: LIB
+title: Book lending rules
+ontology: 1
+
+rules:
+  - id: LIB-001
+    text: "Every process must yield something."
+    reading: "Every process yields at least one object (result link)."
+    spec:
+      for: {kind: process}
+      must: {link: result, min: 1}
+    severity: E
+    tests:
+      - ok: |
+          Lending consumes Book.
+          Lending yields Loan Record.
+      - fail: |
+          Lending consumes Book.
+          Lending affects Catalog System.
+        findings: 1
+
+  - id: LIB-002
+    text: "The model must contain a process named Returning."
+    reading: 'The model contains at least one process named "Returning".'
+    spec:
+      for: {kind: model}
+      must: {exists: {kind: process, name: Returning}}
+    severity: E
+    tests:
+      - ok: |
+          Returning consumes Loan Record.
+          Returning yields Receipt.
+      - fail: |
+          Lending consumes Book.
+          Lending yields Loan Record.
+        findings: 1
+
+  - id: LIB-003
+    text: "There must be no instrument link."
+    reading: "No instrument link is allowed."
+    spec:
+      for: {kind: link, link: instrument}
+      must_not: exist
+    severity: W
+    tests:
+      - ok: |
+          Lending consumes Book.
+          Lending yields Loan Record.
+      - fail: |
+          Lending consumes Request.
+          Lending requires Catalog System.
+          Lending yields Loan Record.
+        findings: 1
+
+  - id: LIB-004            # no template fits (a condition on the process): the shape is written directly
+    text: "A process that consumes Book must yield Loan Record."
+    shape: |
+      dom:LIB-004 a sh:NodeShape ; opm:rule "LIB-004" ;
+          sh:targetClass opm:Process ;
+          sh:sparql [ sh:prefixes opms:prefixes ; sh:select """
+              SELECT $this WHERE {
+                  ?book opm:consumedBy $this ; opm:name "Book" .
+                  FILTER NOT EXISTS { ?record opm:yieldedBy $this ; opm:name "Loan Record" }
+              }""" ] ;
+          sh:severity sh:Violation ; sh:message "a process that consumes Book does not yield Loan Record" .
+    severity: E
+    message: >-
+      Process "{process}" consumes Book but does not yield Loan Record; domain rule LIB-004: a process that
+      consumes Book yields Loan Record.
+    hint: 'Add a sentence "{process} yields Loan Record."'
+    absence: true          # the result link may be in an unreadable sentence that names the process
+    tests:
+      - ok: |
+          Lending consumes Book.
+          Lending yields Loan Record.
+      - fail: |
+          Lending consumes Book.
+          Lending yields Receipt.
+        findings: 1
+
+# a model that passes the norm and all enabled rules: the rules do not contradict each other
+witness: |
+  Librarian handles Lending.
+  Lending consumes Book.
+  Lending yields Loan Record.
+  Librarian handles Returning.
+  Returning consumes Loan Record.
+  Returning yields Receipt.
