@@ -375,18 +375,11 @@ class Builder:
         procs = self.refs(kids(t, "proc_alts")[0])
         tail = kids(t, "event_tail")[0]
         verb = toks(tail)[0]
-        items = [c for c in kids(tail) if c.data.startswith("change_") or c.data.startswith("opc_change")]
         again = self.obj(kids(tail, "obj")[0])["name"] if kids(tail, "obj") else None
-        if items:
-            refs = [c for c in kids(items[0]) if self.is_ref(c)]
-            again = self.ref(refs[0]) if refs else None
         if again is not None and again != initiator["name"]:
             self.defect("OPM-12-019", f'"{initiator["name"]}" initiates, but "{again}" is the object after "which"')
-        if items:
-            links = [self.change_item(p, items[0], "event") for p in procs]
-        else:
-            k = {"consumes": "consumption", "affects": "effect", "requires": "instrument"}[verb]
-            links = [self.procedural(k, p, initiator, "event") for p in procs]
+        k = {"consumes": "consumption", "affects": "effect", "requires": "instrument"}[verb]
+        links = [self.procedural(k, p, initiator, "event") for p in procs]
         self.fan("or" if kids(t, "any_of") else "xor", links, initiator["name"])
 
     EVENT_RULE = {"event_consumption": "OPM-9-092", "event_effect": "OPM-9-096", "event_instrument": "OPM-9-102",
@@ -780,9 +773,6 @@ class Builder:
         name = self.ref(kids(t)[0])
         node = self.thing(name)
         self.g.add((node, OPM.propertySentence, self.sentence))
-        kind = kids(t, "kind")
-        if kind:
-            k = toks(kind[0])[0] if toks(kind[0]) else None
         for p in kids(t, "prop"):
             v = toks(p)[0].lower()
             prop = "essence" if v in ("physical", "informatical") else "affiliation" \
@@ -790,10 +780,10 @@ class Builder:
             if prop != "perseverance":
                 self.g.add((node, OPM[prop + "Stated"], Literal(v)))
                 self.stated[name][prop] = v
-        for k in kids(t, "kind"):
-            word = " ".join(str(c) for c in k.children) if k.children else ""
-            if word:
-                self.kind[name].add(word)
+        for k in kids(t, "kind"):                  # "X is ... process": a use of X as a process (7.3, 8.1.2)
+            word = toks(k)[0].lower() if toks(k) else ""
+            if word in ("object", "process"):
+                self.thing(name, word)
                 self.g.add((node, OPM.declaredKind, Literal(word)))
 
     def states_sentence(self, d, t):

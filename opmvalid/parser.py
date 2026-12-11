@@ -221,6 +221,7 @@ def verb_tag(s: Sentence):
 DECLARING = ("state_enum", "state_enum_open", "single_state", "state_mark", "states_mark", "ax_combined_state")
 # a capitalised multi-word state before a name at the start of a sentence (after a path label)
 INITIAL_STATE = re.compile(r"^(?P<path>Following path [\w\-]+, )?[A-Z][\w'’\-&]*(?:[ ]+[a-z0-9&][\w'’\-&]*)+[ ]+[A-Z#]")
+STATE_LIST = re.compile(r"^(?P<obj>[A-Z][\w'’\-&]*(?: [A-Z#][\w'’\-&]*)*) can be (?P<states>.+?)\.?$")
 
 
 def name_of(t: Tree) -> str:
@@ -238,7 +239,12 @@ def declared_states(sentences: list) -> dict:
     """Object name -> the states its state sentences name (whole text)."""
     out = {}
     for s in sentences:
-        if not s.ok:
+        if not s.ok:                       # an unreadable "X can be a, B c, or d." still names X's states: a state
+            m = STATE_LIST.match(s.text)   # sentence after it is not misread because of the error in it (cascade)
+            if m:
+                out.setdefault(m.group("obj"), set()).update(
+                    w.strip().lower() for w in re.split(r",\s*(?:or\s+|and\s+)?|\s+or\s+|\s+and\s+", m.group("states"))
+                    if w.strip())
             continue
         node = s.tree.children[0]
         if node.data == "path_sentence":

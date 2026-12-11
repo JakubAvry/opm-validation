@@ -114,6 +114,9 @@ opms:OPM-8-008 a sh:NodeShape ; opm:rule "OPM-8-008" ; opm:profile "both" ;
         [ sh:property [ sh:path ( opm:subprocessOf [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
                         sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ConsumptionLink ] [ sh:class opm:EffectLink ]
                                                          [ sh:class opm:EnablingLink ] ) ] ] ]
+        [ sh:property [ sh:path ( [ sh:oneOrMorePath opm:hasPart ] [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
+                        sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ConsumptionLink ] [ sh:class opm:EffectLink ]
+                                                         [ sh:class opm:EnablingLink ] ) ] ] ]
         [ sh:property [ sh:path opm:subprocessOf ; sh:minCount 1 ] ]
         [ sh:class opm:Object ]
     ) ;
@@ -133,6 +136,9 @@ opms:OPM-8-010 a sh:NodeShape ; opm:rule "OPM-8-010" ; opm:profile "both" ;
         [ sh:property [ sh:path [ sh:inversePath opm:source ] ; sh:qualifiedMinCount 1 ;
                         sh:qualifiedValueShape [ sh:class opm:InvocationLink ] ] ]
         [ sh:property [ sh:path ( opm:subprocessOf [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
+                        sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ResultLink ] [ sh:class opm:EffectLink ]
+                                                         [ sh:class opm:EnablingLink ] ) ] ] ]
+        [ sh:property [ sh:path ( [ sh:oneOrMorePath opm:hasPart ] [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
                         sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ResultLink ] [ sh:class opm:EffectLink ]
                                                          [ sh:class opm:EnablingLink ] ) ] ] ]
         [ sh:property [ sh:path opm:subprocessOf ; sh:minCount 1 ] ]

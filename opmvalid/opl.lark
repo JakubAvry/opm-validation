@@ -62,9 +62,11 @@ fan_head_xor: "Exactly"i "one"i "of" | "One" "of"  // "Exactly One of" in Annex 
 
 // ------------------------------------------------------------------ thing description (7.3)
 
-generic_property: ref "is" article? prop ("and" prop)* kind?
+// A.4.4.2: every property is optional; "X is a process." declares only the kind (before the state "a process")
+generic_property.2: ref "is" article? prop ("and" prop)* kind?
+                  | ref "is" article kind
 article: "a" | "an"
-kind: "object" | "process"
+!kind: "object" | "process"            // kept in the tree: the declared kind counts as a use of the thing
 prop: PROP
 
 !state_sentence: ref "can" "be" (states_or | states_and | state)                          -> state_enum
@@ -123,7 +125,8 @@ event: obj "initiates" ref "," "which" "consumes" obj                       -> e
      | obj "initiates" "and" "handles" (any_of | one_of) proc_alts          -> event_agent_fan  // Table 23
      | obj "initiates" (any_of | one_of) proc_alts "," "which" event_tail   -> event_fan
 
-!event_tail: ("consumes" | "affects" | "requires") obj | "changes" change_item
+!event_tail: ("consumes" | "affects" | "requires") obj           // no "changes": 12.6 gives the effect fan no
+                                                                  // state-specified version (Table 23)
           | ("consumes" | "affects") "the" ("initiated" | "occurring") "process"   // Tables 22, 23 (N-042)
 
 // conditions (9.5.3): several wordings in the norm (N-017, N-018)
@@ -246,7 +249,10 @@ UNIT: /(?<![\w#&'’\/+\-])(?!any[ ]+state\b)(?:[A-Za-z%°][\w\/%°³²\-]*(?:[ 
 PROP: /(?<![\w#&'’\/+\-])(?:physical|informatical|systemic|environmental|persistent|transient|static|dynamic)(?![\w#&'’\/+\-])/i
 MARK: /(?<![\w#&'’\/+\-])(?:initial|final|default)(?![\w#&'’\/+\-])/
 NUMBER: /(?<![\w#&'’\/+\-])(?:\d+(?:[.,]\d+)?)(?![\w#&'’\/+\-])/
-NUMWORD: /(?<![\w#&'’\/+\-])(?:[Zz]ero|[Oo]ne|[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|[Ss]ix|[Ss]even|[Ee]ight|[Nn]ine|[Tt]en|[Ee]leven|[Tt]welve|[Tt]wenty)(?![\w#&'’\/+\-])/
+// a number word is lower case (11.1 "two Vehicle specializations"; OPL of Figure 33 uses digits, "1 to 2 Aerospace
+// Engineers handle ..."); a capitalised one is part of a name ("Two Meeting Patient List"), except at the start of
+// a sentence before a range ("Two to four Helpers handle ...")
+NUMWORD: /(?<![\w#&'’\/+\-])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|(?<![\s\S])(?:Zero|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Twenty)(?= (?:to|through|or) ))(?![\w#&'’\/+\-])/
 // multiplicity parameter (one lower-case letter, as in all examples of 11.2; "a" alone is the article, so it is a
 // parameter only before a relation) and arithmetic expression (11.2)
 MPARAM: /(?<![\w#&'’\/+\-])[b-z](?![\w#&'’\/+\-])/

@@ -31,7 +31,7 @@ python katalog/pravidlo.py 9-036 [--run]      # jedno pravidlo: katalog, tvar SH
 
 - `--humans`: kdo v modelu je člověk (pravidla o agentovi a nástroji); bez něj se tato pravidla nekontrolují.
 - Návratový kód: 0 bez chyb, 1 chyby, 2 vstup nejde přečíst.
-- Výsledek v JSON nese verzi validátoru (`"validator": "2.0"`), textový souhrn také.
+- Výsledek v JSON nese verzi validátoru (`"validator": "2.0.1"`), textový souhrn také.
 - API: `POST /api/check`, JSON `{"text": "...", "profile": "iso", "humans": ["Operator"], "domain": ["knihovna"]}`
   → hlášení jako JSON; `domain` jsou jména sad (nepovinné).
 
@@ -82,3 +82,19 @@ domeny/     sady doménových pravidel (knihovna.yaml; local/ vlastní), SABLONY
 testy/      testy a jejich data
 zprava/     zpráva v PDF
 ```
+
+## Změny
+
+**2.0.1** (opravy):
+- Věta s druhem věci („X is an informatical process.“, i bez vlastností „X is a process.“, A.4.4.2) druh
+  počítá: proces bez vazeb hlásí OPM-8-002, deklarovaný proces použitý jako objekt OPM-7-009. „X is a process.“
+  se už nečte jako stav „a process“.
+- Číslovka s velkým písmenem patří do jména („Two Meeting Patient List“); násobnost je číslice nebo malé slovo
+  (11.1, „1 to 2 Engineers“).
+- Vějíř efektu nemá stavovou verzi (12.6): „…, which changes X from a to b“ ve vějíři je OPM-12-019.
+- Nečitelná deklarace stavů („X can be a, B, or c.“): OPM-7-021 i za čárkou; stavy z ní platí dál pro stav na
+  začátku jiné věty (bez řetězení chyb).
+- Proces rozložený přes „consists of“ (14.2.2.5) má vstup a výstup přes své části (OPM-8-008, 8-010 jako 8-002).
+- Přesnější kódy a rady: OPM-9-160 u podmínky na stav; OPM-7-004 pro „and“ ve jménu; rada OPM-8-004 („affects“);
+  OPM-14-035 („zooms into“, souběh „parallel A and B“); OPM-10-001 navrhne zamýšlenou procedurální vazbu
+  (událost, výsledek, efekt, agent); u OPM-7-004 žádné nesmyslné návrhy velkých písmen.

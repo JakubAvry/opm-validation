@@ -9,6 +9,7 @@ iso	generic_property	OPM-7-004, OPM-7-008	Pump is physical.
 iso	generic_property	-	Inspecting is environmental and physical.
 iso	generic_property	-	Valve Group is a physical and systemic object.
 iso	generic_property	-	Monitoring is an informatical and systemic process.
+iso	generic_property	-	Monitoring is a process.
 # 7.3.5, 14.2.1.1, A.4.4.4 states (N-010, N-046)
 iso	state_enum	OPM-7-021	Report can be draft, approved, or archived.
 iso	state_enum	-	Report can be draft or final.

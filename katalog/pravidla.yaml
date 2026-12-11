@@ -25,6 +25,7 @@
 #             the norm: the ISO profile accepts every normative version and reports the one a sentence does not follow as I)
 #   message   report text; placeholders in braces are filled by the validator
 #   hint      how to fix
+#             hint_<case> (optional): the hint for a case of the error the validator recognises (it sets the case)
 #   tests     ids of test cases (filled when tests exist)
 #   note      anything a reviewer should know
 
@@ -51,7 +52,8 @@ rules:
       plan: >-
         Target every transforming link (consumption, result, effect and their state-specified variants);
         its process end must be a process and not an object, its object end an object and not a process,
-        exactly one of each.
+        exactly one of each. In OPL the kind of a thing follows from its place in the sentences, so a link with
+        the wrong kind at one end is the conflict of OPM-7-009 and is reported once, by it (testy/vety_neplatne.txt).
       status: implemented
     shape: |
       opms:OPM-9-001 a sh:NodeShape ; opm:rule "OPM-9-001" ; opm:profile "both" ;
@@ -422,7 +424,9 @@ rules:
       core: true
       plan: >-
         Target every enabling link (agent, instrument, their state-specified, event and condition variants);
-        its object end must be an object and not a process, its process end a process and not an object.
+        its object end must be an object and not a process, its process end a process and not an object. A process
+        in the place of the enabler ("Inspecting requires Measuring.", Measuring a process elsewhere) is the
+        conflict of OPM-7-009 and is reported once, by it.
       status: implemented
     shape: |
       opms:OPM-9-021 a sh:NodeShape ; opm:rule "OPM-9-021" ; opm:profile "both" ;
@@ -1625,7 +1629,9 @@ rules:
     check:
       by: shacl
       core: true
-      plan: "Target every exception and invocation link: both ends are processes."
+      plan: >-
+        Target every exception and invocation link: both ends are processes. An object at one end is the conflict
+        of OPM-7-009 and is reported once, by it.
       status: implemented
     shape: |
       opms:OPM-9-087 a sh:NodeShape ; opm:rule "OPM-9-087" ; opm:profile "both" ;
@@ -3156,6 +3162,16 @@ rules:
     hint: >-
       Make one thing a feature of the other ("<Object> exhibits <Process>."), or connect them with a procedural
       link.
+    hint_event: >-
+      An object that starts a process is an event link, not a structural one: "{object} initiates {process}, which
+      requires {object}." (or "which consumes" / "which affects").
+    hint_result: >-
+      A process that creates an object is a result link, not a structural one: "{process} yields {object}."
+    hint_effect: >-
+      A process that changes an object is an effect link, not a structural one: "{process} affects {object}." (or
+      "{process} changes {object} from <state> to <state>." between declared states).
+    hint_agent: >-
+      A human who performs a process is an agent link, not a structural one: "{object} handles {process}."
     tests: []
 
   - id: OPM-10-002
@@ -7061,7 +7077,8 @@ rules:
       link.
     hint: >-
       Keep the strongest link (consumption = result > effect > agent > instrument, 14.2.4.1.2); e.g. a process
-      that uses and changes an object only "changes" it.
+      that uses and changes an object only affects it: "{process} affects {object}." (with "changes ... from ...
+      to ..." only between declared states of the object).
     tests: []
     note: "Repeated in 14.2.4.1 (OPM-14-083)."
 
@@ -7128,8 +7145,10 @@ rules:
       plan: >-
         Every process has at least one consumption, effect, agent or instrument link (any variant). Exceptions:
         an in-zoomed process is checked through its subprocesses: one of them (at any depth) has such a link,
-        or the in-zoomed process has it itself; a subprocess has the implicit invocation of 14.2.2.1; an
-        invoked process has the implicit interim object of the invocation (9.5.2.5.1, NOTE).
+        or the in-zoomed process has it itself; a process refined by aggregation ("P consists of P1 and P2.",
+        14.2.2.5) is checked through its parts at any depth, as in OPM-8-002; a subprocess has the implicit
+        invocation of 14.2.2.1; an invoked process has the implicit interim object of the invocation (9.5.2.5.1,
+        NOTE).
       status: implemented
     shape: |
       opms:OPM-8-008 a sh:NodeShape ; opm:rule "OPM-8-008" ; opm:profile "both" ;
@@ -7145,6 +7164,9 @@ rules:
               [ sh:property [ sh:path [ sh:inversePath opm:target ] ; sh:qualifiedMinCount 1 ;
                               sh:qualifiedValueShape [ sh:or ( [ sh:class opm:InvocationLink ] [ sh:class opm:ExceptionLink ] ) ] ] ]
               [ sh:property [ sh:path ( opm:subprocessOf [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
+                              sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ConsumptionLink ] [ sh:class opm:EffectLink ]
+                                                               [ sh:class opm:EnablingLink ] ) ] ] ]
+              [ sh:property [ sh:path ( [ sh:oneOrMorePath opm:hasPart ] [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
                               sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ConsumptionLink ] [ sh:class opm:EffectLink ]
                                                                [ sh:class opm:EnablingLink ] ) ] ] ]
               [ sh:property [ sh:path opm:subprocessOf ; sh:minCount 1 ] ]
@@ -7203,6 +7225,9 @@ rules:
               [ sh:property [ sh:path [ sh:inversePath opm:source ] ; sh:qualifiedMinCount 1 ;
                               sh:qualifiedValueShape [ sh:class opm:InvocationLink ] ] ]
               [ sh:property [ sh:path ( opm:subprocessOf [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
+                              sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ResultLink ] [ sh:class opm:EffectLink ]
+                                                               [ sh:class opm:EnablingLink ] ) ] ] ]
+              [ sh:property [ sh:path ( [ sh:oneOrMorePath opm:hasPart ] [ sh:inversePath opm:process ] ) ; sh:qualifiedMinCount 1 ;
                               sh:qualifiedValueShape [ sh:or ( [ sh:class opm:ResultLink ] [ sh:class opm:EffectLink ]
                                                                [ sh:class opm:EnablingLink ] ) ] ] ]
               [ sh:property [ sh:path opm:subprocessOf ; sh:minCount 1 ] ]
@@ -7947,6 +7972,12 @@ rules:
     severity: E
     message: "Not a valid in-zoom sentence: \"{sentence}\" ({detail})."
     hint: "List the subprocesses in their order and end with \", in that sequence\"."
+    hint_into: >-
+      Write "{process} zooms into" (not "zooms in to"), then the subprocesses in their order, ending with ", in that
+      sequence".
+    hint_parallel: >-
+      Subprocesses that start together are written "{process} zooms into parallel <A> and <B>."; in a sequence a
+      parallel group stands at its place in the list ("..., parallel <B> and <C>, and <D>, in that sequence").
     tests: []
     note: >-
       Wording differs between the clause, the figures and Annex A (N-048); OPCloud writes "<P> from SD zooms in
@@ -8696,8 +8727,8 @@ rules:
       core: true
       plan: >-
         On the SD node: exactly one process that appears in the SD and is systemic (affiliation systemic is the
-        default, 7.3.4). In a flat model without paragraphs the whole model counts as SD only if it has no in-zoom.
-        SHACL Core: qualified count 1..1 of the things shown in the SD.
+        default, 7.3.4). Needs OPD paragraphs: without them the rule is not checked (I NOT-CHECKED; the text gives
+        no SD to count in). SHACL Core: qualified count 1..1 of the things shown in the SD.
       status: implemented
     shape: |
       opms:OPM-14-068 a sh:NodeShape ; opm:rule "OPM-14-068" ; opm:profile "both" ;
@@ -8955,7 +8986,8 @@ rules:
         process (consumed by, yielded by, affected by, agent of, instrument of) over the whole model: "P consumes
         A." in SD and "P requires A." at the contour of P in SD1 contradict each other (consumed x unchanged,
         9.2.1), while "affects" and "changes ... from ... to ..." are one role (the refinement the norm allows).
-        Two such links in one OPD paragraph are the double link of OPM-8-004 and are reported once, there.
+        Two such links in one OPD paragraph are the double link of OPM-8-004 and are reported once, there; without
+        OPD paragraphs OPM-8-004 is not checked (it needs the OPDs), so this rule reports them.
       status: implemented
     shape: |
       opms:OPM-14-081 a sh:NodeShape ; opm:rule "OPM-14-081" ; opm:profile "both" ;

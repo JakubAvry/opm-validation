@@ -38,6 +38,25 @@ Brewing consumes Leaf.
 Brewing yields Tea.
 Tea Leaf.
 
+// no name error with a nonsense repair: capitals that only turn a verb or a predicate into a name (a tag
+// "Clerk Sets Request to Requested", a generalization "Recorded is Initial") or a property or state mark word
+== SYNTAX
+Tape can be recorded or transcribed.
+recorded is initial.
+Clerk sets Tape to transcribed.
+Transcribing changes Tape from recorded to transcribed.
+
+// ... but a name in lower case is still reported with its repair (7.1.2)
+== OPM-7-004
+Brewing consumes hot water.
+Brewing yields Tea.
+
+// a lower-case "and" inside a name the text writes twice: the name error with "And" (7.1.2), not a general
+// syntax error or a form error at a shifted place
+== OPM-7-004
+Order Preparing and Sending is a physical process.
+Order Preparing and Sending yields Parcel.
+
 == OPM-7-004
 Brewing consumes tea leaf.
 Brewing yields Tea.
@@ -52,6 +71,17 @@ Capacity of Kettle is by default 2.
 == OPM-7-021
 Water can be cold or hot.
 Heating changes Water from Cold to Hot.
+
+// a capitalised state in a list of states, after a comma
+== OPM-7-021
+Order can be placed, Paid, or shipped.
+Paying changes Order from placed to paid.
+
+// the states of an unreadable state sentence still count for a capitalised state at the start of a later
+// sentence (9.4.1 NOTE): no cascade of name errors (OPM-7-004)
+== OPM-7-021
+Order can be placed, Awaiting payment, or paid.
+Awaiting payment Order initiates Charging, which changes Order from awaiting payment to paid.
 
 // a result link with an event (8.2.3): no such sentence form
 == OPM-8-013
@@ -89,6 +119,13 @@ Brewing invokes Brewing.
 == -
 Cup can be clean or dirty.
 Cup initiates exactly one of Pouring or Rinsing, which affects the occurring process.
+Dirty Cup initiates at least one of Washing or Soaking, which consumes the initiated process.
+Washing yields Foam.
+Soaking yields Foam.
+
+// ... but the effect fan has no state-specified version (12.6; Table 23 has none): "which changes" is not a fan
+== OPM-12-019
+Cup can be clean or dirty.
 Dirty Cup initiates at least one of Washing or Soaking, which changes Cup from dirty to clean.
 
 // ... and the object after "which" is the initiating object, as in the event sentences of 9.5.2
@@ -143,9 +180,15 @@ Glass Kettle exhibits blue Color.
 // singular in the text or in the list of humans
 == - | humans=Barista
 Bag can be dry or wet.
-Two Baristas handle Brewing.
+2 Baristas handle Brewing.
 Brewing consumes 2 dry Bags.
 Brewing yields Tea.
+
+// a capitalised number word is part of a name, not a multiplicity (11.1, Figure 33 writes digits): no false
+// tagged link "affects" between two things with multiplicity
+== -
+Two Cup Tray Filling affects Two Cup Tray.
+Two Cup Tray Filling consumes Tea.
 
 // condition sentences (9.5.3) name their object and their process twice, and the condition state is the input
 // state of a change: checked while converting the sentence, as in event sentences
@@ -209,6 +252,12 @@ Kettle can be ready or busy.
 If ready Kettle then Brewing occurs, otherwise bypass Pouring.
 Brewing affects Water.
 
+// an unreadable condition on a state (without "otherwise"): the state-specified form, not that of "exists"
+== OPM-9-160
+Kettle can be ready or busy.
+Brewing occurs if Kettle is ready.
+Brewing affects Water.
+
 // ... and in a condition fan (Tables 22, 23)
 == OPM-12-019
 Exactly one of Brewing or Steeping occurs if Leaf exists, in which case the occurring process consumes Water, otherwise these processes are skipped.
@@ -229,7 +278,7 @@ Brewing yields Tea.
 
 // ... as Figure 33 of the norm: two agent sentences of one process, with different multiplicities
 == - | info=OPM-12-002 | humans=Barista, Trainee
-Two Baristas handle Brewing.
+2 Baristas handle Brewing.
 An optional Trainee handles Brewing.
 Brewing affects Water.
 
@@ -264,6 +313,18 @@ Brewing yields Tea.
 // all parallel ("zooms into parallel A and B") needs none
 == OPM-14-035
 Brewing zooms into Heating and Pouring.
+Heating affects Water.
+Pouring affects Cup.
+
+// unreadable in-zooms with the hint for what went wrong: "zooms in to" (hint_into), subprocesses written as
+// occurring in parallel (hint_parallel)
+== OPM-14-035
+Brewing zooms in to Heating and Pouring, in that sequence.
+Heating affects Water.
+Pouring affects Cup.
+
+== OPM-14-035
+Brewing zooms into Heating and Pouring, which occur in parallel.
 Heating affects Water.
 Pouring affects Cup.
 
@@ -398,6 +459,20 @@ Brewing handles Heating.
 Brewing affects Water.
 Brewing invokes Water.
 
+// a property sentence with only the kind (A.4.4.2: every property is optional) declares the kind, it is not the
+// state "a process" of an object: no false kind conflict
+== -
+Brewing is a process.
+Leaf is an object.
+Brewing consumes Leaf.
+Brewing yields Tea.
+
+// the kind declared in a property sentence is a use of the thing: declared a process, used as an object
+== OPM-7-009, OPM-7-017
+Grinding is an informatical process.
+Brewing consumes Grinding.
+Brewing yields Tea.
+
 == OPM-7-023
 Water can be cold, warm, or hot.
 State cold of Water is default.
@@ -433,6 +508,20 @@ Brewing affects Water.
 // ---------------------------------------------------------------- chapter 8
 == OPM-8-002
 Brewing requires Kettle.
+
+// a declared process refined by aggregation (14.2.2.5) has its links through its parts, for its input and
+// output (OPM-8-008, OPM-8-010) as for its transformation (OPM-8-002)
+== -
+Tea Making is a process.
+Tea Making consists of Heating and Brewing.
+Heating affects Water.
+Brewing consumes Leaf.
+Brewing yields Tea.
+
+// a process only declared, without any link: reported once, by OPM-8-002 (not also OPM-8-008, OPM-8-010)
+== OPM-8-002
+Brewing is a physical process.
+Kettle is a physical object.
 
 // a subprocess that transforms nothing: the link of the in-zoomed process in SD does not count for it
 == OPM-8-002
@@ -589,6 +678,26 @@ Straining affects Leaf.
 == OPM-10-001
 Brewing affects Water.
 Brewing consists of Water.
+
+// a tag that names a procedural link ("triggers"): the hint gives the event sentence (hint_event)
+== OPM-10-001
+Order triggers Charging.
+Charging consumes Order.
+Charging yields Receipt.
+
+// ... "changes" without "from ... to" (hint_effect), a passive "is handled by" (hint_agent)
+== OPM-10-001
+Order is an object.
+Charging changes Order.
+Charging consumes Card.
+Charging yields Receipt.
+
+== OPM-10-001 | humans=Clerk
+Charging is handled by Clerk.
+Clerk handles Packing.
+Charging consumes Card.
+Charging yields Receipt.
+Packing affects Box.
 
 // the attribute (listed before "as well as") is the process "Heating of Kettle"
 == OPM-10-037
