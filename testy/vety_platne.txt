@@ -122,6 +122,17 @@ iso	agent	OPM-12-009	Exactly one of Operator and Technician handles Printing.
 iso	instrument	OPM-12-012	Printing requires at least one of Printer or Plotter.
 iso	invocation	OPM-12-009	Printing invokes exactly one of Binding or Stapling.
 iso	change	OPM-12-009	Printing changes Paper from blank to exactly one of printed or spoiled.
+iso	change	-	Printing changes Paper to exactly one of printed or spoiled.
+iso	change	-	Printing changes Paper to exactly one of printed, spoiled, or torn.
+iso	change	-	Printing changes Paper to at least one of printed or spoiled.
+annex_a	change	-	Printing changes Paper to one of printed or spoiled.
+annex_a	change	-	Printing changes Paper to printed or spoiled.
+annex_a	change	-	Printing changes Paper from blank to printed or spoiled.
+iso	change	-	Printing changes Paper from blank or torn to printed.
+iso	change	-	Printing changes Paper from blank, torn, or spoiled to printed.
+iso	change	-	Printing changes Paper from blank or torn.
+iso	change	-	Printing changes Paper from exactly one of blank or torn to printed.
+annex_a	change	-	Printing changes Paper from one of blank or torn to printed.
 iso	event_fan	OPM-12-019	Paper initiates exactly one of Printing, Copying, or Scanning, which affects the occurring process.
 iso	event_fan	OPM-12-019	Paper initiates at least one of Printing or Copying, which affects the occurring process.
 iso	event_fan	OPM-12-019	Blank Paper initiates exactly one of Printing or Copying, which consumes the initiated process.
@@ -143,6 +154,8 @@ iso	aggregation	OPM-10-032	Printer consists of Tray, Drum, and at least one othe
 iso	exhibition	OPM-10-041, OPM-10-021	Printer exhibits Speed.
 iso	exhibition	OPM-10-041	Printer exhibits Speed and Resolution, as well as Printing.
 iso	exhibition	OPM-10-042	Printing exhibits Duration.
+figure	exhibition	-	Printer exhibits Speed of Printer.
+figure	exhibition	-	Printer exhibits Speed of Printer and Resolution, as well as Printing.
 iso	exhibition	OPM-10-042	Printing exhibits Feeding, as well as Duration and Cost.
 iso	exhibition	OPM-10-044	Printer exhibits Speed, and at least one other attribute.
 iso	exhibition	OPM-10-044	Printer exhibits Speed, and at least one other attribute, as well as Printing, and at least another operation.

@@ -203,6 +203,9 @@ def explain(s: parser.Sentence, joined: set = frozenset()) -> tuple:
             if rule == "OPM-14-076":
                 label = text.split()[0]
                 fill["detail"] = f'"{text}" is neither a sentence nor a paragraph label; write "{label}: <name>"'
+            if rule == "OPM-12-009" and re.search(r"\bfrom any other state to (?:exactly )?one of\b", text):
+                fill["case"] = "any_other_state"             # an OPCloud start with an ISO alternative: neither has it
+                fill["suggestion"] = re.sub(r"\s+from any other state to\b", " to", s.text) + "."
             if rule == "OPM-14-035":                         # the hint for what went wrong (hint_<case>)
                 fill["process"] = re.split(r"\s+(?:from\s+\S+\s+)?zooms\b", text)[0]
                 if re.search(r"\b(?:in parallel|simultaneously|concurrently|at the same time)\b", text):

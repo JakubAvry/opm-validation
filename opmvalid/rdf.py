@@ -321,7 +321,7 @@ class Builder:
         obj = self.ref([c for c in kids(t) if self.is_ref(c)][0])
         self.g.add((link, OPM.object, self.thing(obj, "object")))
         states = [" ".join(toks(c)) for c in kids(t, "state")]
-        if t.data in ("change_io", "change_in", "change_in_alts", "opc_change_any") and states:
+        if t.data in ("change_io", "change_in", "change_in_alts", "opc_change_any") and (states or t.data == "change_in_alts"):
             if t.data == "change_in_alts":
                 for s in self.states_of(kids(t, "states_or")[0]):
                     self.g.add((link, OPM.fromState, self.state(obj, s)))
@@ -331,7 +331,7 @@ class Builder:
             self.g.add((link, OPM.toState, self.state(obj, states[0])))
         if t.data == "change_in_alts" and states:
             self.g.add((link, OPM.toState, self.state(obj, states[-1])))
-        for ts in kids(t, "to_state"):
+        for ts in kids(t, "to_state") + kids(t, "to_alts"):
             for s in self.states_of(ts):
                 self.g.add((link, OPM.toState, self.state(obj, s)))
         return link
@@ -851,7 +851,8 @@ class Builder:
             return
         for n, fl in enumerate(kids(t, "feat_list")):
             for info in self.objs(fl):
-                feature = info["name"] + " of " + exhibitor
+                own = info["name"].removesuffix(" of " + exhibitor)     # "exhibits Capacity of Kettle" (N-063)
+                feature = own + " of " + exhibitor
                 link = self.link("ExhibitionLink", source=self.thing(exhibitor), target=self.thing(feature))
                 self.g.add((link, OPM.featureList, Literal(n + 1)))
             if "other" in toks(fl) or kids(fl, "partial_feature"):

@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = [
     ("testy/test_gramatika.py", "valid sentences: dialect and kind of every sentence"),
     ("testy/test_neplatne.py", "invalid models: exactly the expected codes, messages filled"),
+    ("testy/test_rady.py", "hints with a ready sentence (double links, alternatives, names with of)"),
     ("testy/test_nova_domena.py", "new domain (book lending) and the command line"),
     ("testy/test_web.py", "web page and API give the same as the library and the command line"),
     ("testy/test_domena.py", "domain rule sets: checks on load, reports, the norm unchanged with a set"),

@@ -97,13 +97,19 @@ effect: ref "affects" obj_list
 change: ref "changes" change_item (("," change_item)* ","? "and" change_item)?
       | ref "changes" (any_of | one_of) change_item ("," change_item)* ","? ("or" | "and") change_item
 // Priorities (.N): a multi-word state may contain "to"; the specific forms win over a longer state.
-?change_item: change_io | change_in | change_out | change_in_alts | opc_change_any | opc_change_to_state
+?change_item: change_io | change_in | change_out | change_out_alts | change_in_alts | opc_change_any | opc_change_to_state
 opc_change_to_state.2: ref "to" "state" state            // "changes Heuristic to state rule of thumb" (NCAI, case11)
 change_io.2: ref "from" state "to" to_state
 change_in: ref "from" state
 change_out.1: ref "to" state
-change_in_alts.2: ref "from" states_or "to" state
-to_state: state | (one_of | any_of) states_or | (one_of | any_of) states_and
+// A.4.5.2.5: alternative output states ("to exactly one of a or b", "to a or b" = state Or list) and alternative input
+// states ("from a or b to c", also without the output state); a list of two states is read as a list, not one state
+change_out_alts.3: ref "to" to_alts
+change_in_alts.3: ref "from" one_of? states_or ("to" state)?
+to_alts: (one_of | any_of) states_or | (one_of | any_of) states_and | ax_states_or
+ax_states_or: state ("," state)* ","? "or" state                 // Annex A "state Or list" without "one of"
+to_state: state | (one_of | any_of) states_or | (one_of | any_of) states_and | ax_to_or
+ax_to_or.3: states_or
 opc_change_any.3: ref "from" state "to" "any" "other" "state" | ref "from" "any" "other" "state" "to" state
 
 agent: obj_list ("handles" | verb_handle) ref
@@ -243,7 +249,7 @@ NAME: /(?<![\w#&'’\/+\-])(?:(?!(?:State|States|If|At|Exactly|One|The|Following
 // A state or value: lower-case words (multi-word allowed, N-014); the parser chooses the split. A state never
 // starts with "by default": "X is by default 7." (Annex C, Figure C.4) is not a form the grammar reads, and it must
 // not be read as the value "by default 7".
-STATE: /(?<![\w#&'’\/+\-])(?:(?!(?:by default|optional|many|at least|at state|initially|stateful|not at state|any other state|other states|exactly|one of|at least one of|or|and|where|through|to[ ]+(?:\d+|[a-z]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty))\b)[a-z0-9][\w'’\-&]*(?:[ ]+(?:[a-z0-9&][\w'’\-&]*))*)(?![\w#&'’\/+\-])(?<![ ]to)(?<![ ]from)(?<![ ]of)(?<![ ]and)(?<![ ]or)(?<![ ]if)/
+STATE: /(?<![\w#&'’\/+\-])(?:(?!(?:by default|optional|many|at least|at state|initially|stateful|not at state|any other state|other states|exactly|one of|at least one of|or|and|where|through|to[ ]+(?:\d+|[a-z]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty))\b)[a-z0-9][\w'’\-&]*(?:[ ]+(?!exactly one of\b|one of\b|at least one of\b)(?:[a-z0-9&][\w'’\-&]*))*)(?![\w#&'’\/+\-])(?<![ ]to)(?<![ ]from)(?<![ ]of)(?<![ ]and)(?<![ ]or)(?<![ ]if)/
 TAG: /(?<![\w#&'’\/+\-])(?:[a-z][\w'’\-]*(?:[ ]+[a-z][\w'’\-]*)*)(?![\w#&'’\/+\-])/
 UNIT: /(?<![\w#&'’\/+\-])(?!any[ ]+state\b)(?:[A-Za-z%°][\w\/%°³²\-]*(?:[ ]+[A-Za-z][\w\/%°³²\-]*)*)(?![\w#&'’\/+\-])/
 PROP: /(?<![\w#&'’\/+\-])(?:physical|informatical|systemic|environmental|persistent|transient|static|dynamic)(?![\w#&'’\/+\-])/i

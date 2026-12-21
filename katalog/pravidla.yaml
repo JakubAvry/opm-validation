@@ -4031,7 +4031,12 @@ rules:
     severity: E
     message: >-
       "{feature}" is used as a feature of "{exhibitor}", but "{exhibitor}" neither exhibits it nor inherits it.
-    hint: "Add \"{exhibitor} exhibits {feature}.\" or correct the owner after \"of\"."
+    hint: >-
+      If "{feature}" is an attribute of "{exhibitor}", add "{exhibitor} exhibits {feature}."; if "{feature} of
+      {exhibitor}" is one thing (e.g. a list or a copy), name it without "of": "{exhibitor} {feature}".
+    hint_exhibition: >-
+      An exhibition sentence names the attribute alone: "{subject} exhibits {feature}." If "{feature}" belongs to
+      "{owner}", write "{owner} exhibits {feature}." instead.
     tests: []
     note: >-
       First rule that needs SHACL-SPARQL. SHACL Core would suffice only if the converter materialised inherited
@@ -5850,6 +5855,9 @@ rules:
     message: >-
       Not a valid XOR sentence: "{sentence}". Expected "... exactly one of <A>, <B>, ... and/or <C> ..." ({detail}).
     hint: "Write the alternatives in one sentence after \"exactly one of\"."
+    hint_any_other_state: >-
+      Leave out "from any other state": "{suggestion}" (alternative output states without an input state,
+      A.4.5.2.5).
     tests: []
     note: "The clause and Figure 38 join the last item with \"and\", the tables and Annex A with \"or\" (N-039); both accepted."
 
@@ -7079,6 +7087,15 @@ rules:
       Keep the strongest link (consumption = result > effect > agent > instrument, 14.2.4.1.2); e.g. a process
       that uses and changes an object only affects it: "{process} affects {object}." (with "changes ... from ...
       to ..." only between declared states of the object).
+    hint_condition: >-
+      Write the condition and the change as one sentence (9.5.3.3): "{suggested}" If "{process}" only needs
+      "{object}" and does not change it, keep only the condition sentence.
+    hint_alternatives: >-
+      If "{process}" brings "{object}" into one of these states, write one sentence (12.4): "{suggested}" If it
+      changes "{object}" twice one after the other, split "{process}" into two processes.
+    hint_result_condition: >-
+      A result link takes no condition (8.2.3): keep "{process} yields {object}." and leave out the condition
+      sentence.
     tests: []
     note: "Repeated in 14.2.4.1 (OPM-14-083)."
 
@@ -10234,3 +10251,15 @@ findings:
       Replacing (with different multiplicities, which one sentence could hardly carry), Figure 47 the agents
       Payer and Payee of Delivering & Accepting in two sentences. The ISO profile therefore reports separate
       sentences as I (OPM-12-002), the OPCloud profile as E.
+
+  - id: N-063
+    iso: 10.3.3.1, 10.3.3.2.2, Figure C.2, A.4.6.3
+    page: 117
+    verified: text
+    severity: low
+    what: >-
+      The exhibition sentence of 10.3.3.1 and Annex A names only the attribute after "exhibits"; the OPL of
+      Figure C.2 (informative Annex C) names it with its exhibitor ("<X> exhibits <A> of <X>."), and 10.3.3.2.2
+      asks for the exhibitor wherever a feature is expressed. The validator reads the form of the figure as
+      "<X> exhibits <A>." and reports it as I in the ISO profile (DIALECT); with another owner after "of" the
+      sentence stays an error.

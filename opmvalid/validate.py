@@ -204,6 +204,44 @@ def links_between(g: Graph, obj, process) -> list:
     return list(groups.values())
 
 
+def one_sentence(f: Filler, g: Graph, group: list, obj: str, proc: str) -> None:
+    """The commonest double links of OPM-8-004 as the one sentence the norm has for them (hint_<case>, suggested):
+    a condition and a change of the same object (9.5.3.3), two changes into alternative states (12.4, A.4.5.2.5),
+    a condition on an object that the process creates (8.2.3: a result link takes no condition)."""
+    has = lambda l, k: (l, RDF.type, k) in g                                         # noqa: E731
+    state = lambda l, p: name(g, g.value(l, p)) if g.value(l, p) is not None else None  # noqa: E731
+    conditions = [l for l in group if has(l, OPM.ConditionLink) and has(l, OPM.InstrumentLink)]
+    changes = [l for l in group if has(l, OPM.ChangeLink) and not has(l, OPM.ConditionLink)]
+    effects = [l for l in group if has(l, OPM.EffectLink) and not has(l, OPM.ChangeLink) and not has(l, OPM.ConditionLink)]
+    if conditions and any(has(l, OPM.ResultLink) for l in group):
+        if has(conditions[0], OPM.NegationLink):
+            f["case"] = "result_condition"
+        return
+    if len(group) != 2:
+        return
+    if conditions and not has(conditions[0], OPM.NegationLink) and (changes or effects):
+        s = state(conditions[0], OPM.state)
+        head = f"{proc} occurs if {obj} is {s}" if s else f"{proc} occurs if {obj} exists"
+        if changes:
+            start, end = state(changes[0], OPM.fromState), state(changes[0], OPM.toState)
+            if s and start and start != s:
+                return                                     # the change starts elsewhere: no one sentence
+            start = start or s
+            middle = f"{proc} changes {obj}" + (f" from {start}" if start else "") + (f" to {end}" if end else "")
+        else:
+            middle = f"{proc} changes {obj} from {s}" if s else f"{proc} affects {obj}"
+        f["case"], f["suggested"] = "condition", f"{head}, in which case {middle}, otherwise {proc} is skipped."
+    elif len(changes) == 2:
+        (a1, b1), (a2, b2) = [(state(l, OPM.fromState), state(l, OPM.toState)) for l in changes]
+        if a1 == a2 and b1 and b2 and b1 != b2:
+            f["suggested"] = f"{proc} changes {obj} " + (f"from {a1} " if a1 else "") + f"to exactly one of {b1} or {b2}."
+        elif b1 == b2 and a1 and a2 and a1 != a2:
+            f["suggested"] = f"{proc} changes {obj} from {a1} or {a2}" + (f" to {b1}" if b1 else "") + "."
+        else:
+            return
+        f["case"] = "alternatives"
+
+
 def kind_of(g: Graph, link) -> str:
     return next(w for k, w in PROCEDURAL.items() if (link, RDF.type, k) in g)
 
@@ -305,6 +343,7 @@ def specific(f: Filler, g: Graph, focus, value, rule: str | None):
                      if len({(kind_of(g, l), g.value(l, OPM.linkSpec)) for l in gr}) > 1)
         f["links"] = ", ".join(f"{kind_of(g, l)} in line {line_of(g, g.value(l, OPM.sentence))}" for l in group)
         f.at = g.value(group[1], OPM.sentence)
+        one_sentence(f, g, group, f.get("object", n), f.get("process", "…"))
     elif rule in ("OPM-7-023", "OPC-001"):                # more than one default / final state
         mark = OPM.isDefault if rule == "OPM-7-023" else OPM.isFinal
         marked = [st for st in g.subjects(OPM.stateOf, focus) if g.value(st, mark) is not None]
@@ -333,6 +372,10 @@ def specific(f: Filler, g: Graph, focus, value, rule: str | None):
         f["kind"] = "a process" if (target, RDF.type, OPM.Process) in g else "an object"
     elif rule == "OPM-10-050":                            # value = the exhibitor named after "of"
         f["feature"], f["exhibitor"] = str(g.value(focus, OPM.featureName)), name(g, value)
+        subject = f["exhibitor"].split(" of ")[-1]
+        if " of " in f["exhibitor"] and re.match(rf"{re.escape(subject)} exhibits ", f.get("sentence", "")):
+            f["case"] = "exhibition"                      # "Lorry exhibits Load of Goods": another owner after "of"
+            f["owner"], f["subject"] = f["exhibitor"].split(" of ")[0], subject
     elif rule == "OPM-10-070":                            # value = the value given to the feature
         fname = g.value(focus, OPM.featureName)
         todo, seen = [g.value(focus, OPM.featureOf)], set()
@@ -513,6 +556,14 @@ def entries_for(g: Graph, results: Graph, rule_of: dict, unread: list = (), skip
         rule = rule_of.get(src, "?")
         focus, value = results.value(r, SH.focusNode), results.value(r, SH.value)
         raw.append((rule, focus, value, SEVERITY.get(results.value(r, SH.resultSeverity), "E")))
+
+    def place(node) -> tuple:                         # (line, column) of the sentence of a node, (0, 0) if none
+        s = None if node is None or isinstance(node, Literal) else g.value(node, OPM.sentence)
+        return position(g, s) if s is not None else (0, 0)
+
+    # the results come in no fixed order: sorted, so that the same text gives the same report (which earlier
+    # sentence the hint of OPM-12-002 names, which of several results is kept as the one for a sentence)
+    raw.sort(key=lambda x: (x[0], place(x[1]), str(x[1]), place(x[2]), str(x[2])))
     kind_conflicts = {f for rule, f, v, s in raw if rule == "OPM-7-009"}
     contradictions = {(f, v) for rule, f, v, s in raw if rule == "OPM-14-081"}
     doubles = {(f, v) for rule, f, v, s in raw if rule == "OPM-8-004"}
@@ -643,6 +694,11 @@ def check(text: str, profile: str = "iso", humans: set | None = None, primary_es
             entries.append(Entry("DIALECT", "I", s.line, s.column, s.text,
                                  "Form found only in Annex A; the clause text of the norm writes it differently.",
                                  "Annex A", None))
+        elif "figure_c2" in s.dialect and profile == "iso":
+            entries.append(Entry("DIALECT", "I", s.line, s.column, s.text,
+                                 "Form found only in an example of the norm (Figure C.2 names the attribute with its "
+                                 "exhibitor in an exhibition sentence); 10.3.3.1 and Annex A name only the attribute.",
+                                 "10.3.3.1", None))
         elif "figure" in s.dialect and profile == "iso":
             entries.append(Entry("DIALECT", "I", s.line, s.column, s.text,
                                  "Form found only in an example of the norm (Figure 47: one agent sentence for "

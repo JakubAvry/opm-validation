@@ -94,7 +94,18 @@ def dialect_of(tree: Tree) -> set:
             objs = [c for c in agents.children if getattr(c, "data", None) == "obj"] if agents is not None else []
             if len(objs) == 1 and not plural(objs[0]):
                 found.add("annex_a")          # "Agent handle Process" (N-015)
+        elif name == "exhibition" and owner_repeated(t):
+            found |= {"figure", "figure_c2"}  # "Kettle exhibits Capacity of Kettle." (Figure C.2, N-063)
     return found
+
+
+def owner_repeated(t: Tree) -> bool:
+    """An exhibition sentence that names an attribute with its exhibitor: "Kettle exhibits Capacity of Kettle."."""
+    exhibitor = name_of(next(c for c in t.children if isinstance(c, Tree) and c.data in ("thing", "feature")))
+    return any(r.data == "feature" and name_of(r).endswith(" of " + exhibitor)
+               for fl in t.children if isinstance(fl, Tree) and fl.data == "feat_list"
+               for obj in fl.children if isinstance(obj, Tree) and obj.data == "obj"
+               for r in obj.children if isinstance(r, Tree) and r.data in ("thing", "feature"))
 
 
 def plural(obj: Tree) -> bool:

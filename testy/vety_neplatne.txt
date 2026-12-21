@@ -637,6 +637,15 @@ Brewing affects Water.
 Water can be cold or hot.
 Brewing changes Water from cold to warm.
 
+// alternative states (A.4.5.2.5) are states of the object too: "warm" is not declared
+== OPM-9-036
+Water can be cold or hot.
+Brewing changes Water from cold to exactly one of hot or warm.
+
+== OPM-9-036 | info=DIALECT
+Water can be cold or hot.
+Brewing changes Water to hot or warm.
+
 // a state marked initial, final or default is one of the states of its object (7.3.5.1)
 == OPM-9-036
 Water can be cold or hot.
@@ -707,6 +716,18 @@ Heating of Kettle affects Water.
 == OPM-10-050
 Temperature of Water can be cold or hot.
 Heating changes Temperature of Water from cold to hot.
+
+// "Kettle exhibits Capacity of Kettle." is the form of Figure C.2 (N-063): read as "Kettle exhibits Capacity."
+== - | info=DIALECT
+Kettle exhibits Capacity of Kettle.
+Capacity of Kettle can be small or large.
+Filling changes Capacity of Kettle from small to large.
+
+// ... but with another owner after "of" the attribute has no exhibitor (and the owner becomes a feature of it)
+== OPM-10-050
+Water exhibits Temperature.
+Kettle exhibits Temperature of Water.
+Heating affects Kettle.
 
 == OPM-10-070
 Kettle exhibits Capacity.
