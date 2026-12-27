@@ -72,6 +72,7 @@ python -m opmvalid.domena add domeny/local/moje.yaml "Every process must yield s
 - Šablony pravidel s příklady: [`domeny/SABLONY.md`](domeny/SABLONY.md). Co se do nich nevejde, jde napsat přímo v SHACL.
 - `add` nechá pravidlo z anglické věty navrhnout AI (klíč `OPENAI_API_KEY`). Zapíše se jen když projdou jeho testy.
 - Vlastní sady patří do `domeny/local/`, zakládat a upravovat jdou i na webu.
+- Popis, ověření a měření AI: [`zprava/OPL_domain_rules.pdf`](zprava/OPL_domain_rules.pdf).
 
 ## Struktura
 
@@ -80,7 +81,7 @@ opmvalid/       validátor: parser, převod do RDF, tvary SHACL, hlášení, dom
 katalog/        pravidla.yaml = všechna pravidla normy, generují se z něj tvary SHACL i texty hlášení
 domeny/         sady doménových pravidel a přehled šablon
 testy/          testy, platné věty, chybné modely, 18 modelů z OPCloudu
-zprava/         zpráva v PDF
+zprava/         zprávy v PDF
 ```
 
 ## Testy
