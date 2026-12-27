@@ -1,39 +1,28 @@
-# OPM ontology for validating OPL with SHACL. Classes follow ISO 19450:2024 Annex C (OPM metamodel).
-# The namespace is a placeholder; opmvalid/config.py sets it in one place.
+# Ontologie OPM pro validaci OPL pomocí SHACL, třídy podle přílohy C normy ISO 19450:2024 (metamodel OPM)
+# Jmenný prostor je zástupný, nastavuje se v opmvalid/config.py
+# Každá třída a vlastnost z převodu a tvarů tu musí být deklarovaná (kontroluje testy/test_rdf.py)
 #
-# Modelling decisions:
-# - every link is its own node (subclass of opm:Link) with its provenance: opm:sentence -> opm:Sentence
-#   (line, column, text) and opm:inOPD -> opm:OPD;
-# - the converter adds direct role properties object -> process (opm:consumedBy, opm:yieldedBy, ...), so that
-#   several rules stay in SHACL Core; inheritance is not materialised (rules that follow it use SHACL-SPARQL).
-
+# Jak je model uložený:
+# - každá vazba je uzel (podtřída opm:Link), má větu (opm:sentence: řádek, sloupec, text) a OPD (opm:inOPD)
+# - převod přidává i přímé vlastnosti objekt -> proces (opm:consumedBy, opm:yieldedBy...) kvůli jednodušším tvarům
+# - dědičnost se nerozepisuje, pravidla ji sledují samy dotazem SPARQL
 #
-# Deliberate differences from the OPM model of Annex C (informative, Figures C.1 to C.18):
-# 1. Invocation and exception links are direct subclasses of opm:Link. Annex C (Figure C.8: a process-process
-#    link is a procedural link) and the NOTE of 9.5.4.3 count them among the procedural links. Here
-#    opm:ProceduralLink means a link between an object and a process (ends opm:object and opm:process), which
-#    the shapes for procedural links rely on; the two process-process links have opm:source and opm:target.
-# 2. Direction. Annex C gives every link a source and a destination (Figures C.4, C.16). Procedural links here
-#    have roles instead (opm:object, opm:process); the direction follows from the class (a consumption link runs
-#    from the object to the process, a result link from the process to the object). opm:source / opm:target are
-#    used for structural, invocation and exception links.
-# 3. Classes of Annex C that no rule needs are not modelled: Element (Thing and Link), Stateful / Stateless
-#    Object, State-Specific Object, OPD Construct / Basic Construct, Connector, Linked Thing; Refineable and
-#    Refinee are properties (opm:refines, opm:refinee), not classes.
-# 4. Perseverance (Figure C.9) is not modelled: the kind of a thing (opm:Object, opm:Process) follows from its
-#    positions in the sentences; Essence and Affiliation are.
-# 5. Multiplicity (Figure C.4: lower and upper bound) is kept as written (opm:multiplicity); only a numeric
-#    range gets its bounds (opm:Range).
-# 6. Control links agree with Figure C.14: an event or condition link is the same link with one more type
-#    (opm:EventLink, opm:ConditionLink) and opm:modifier.
-# Every class and property the converter and the shapes use is declared below (testy/test_rdf.py checks it).
+# Rozdíly proti příloze C (informativní, obrázky C.1 až C.18):
+# 1. Vazby volání a výjimek jsou přímo pod opm:Link, příloha C je řadí mezi procedurální (C.8, poznámka u 9.5.4.3)
+#    opm:ProceduralLink je tu jen mezi objektem a procesem, tyhle dvě vedou mezi procesy (opm:source, opm:target)
+# 2. Procedurální vazby mají role (opm:object, opm:process) místo zdroje a cíle (C.4, C.16), směr plyne ze třídy
+# 3. Třídy, které žádné pravidlo nepotřebuje, chybí: Element, Stateful a Stateless Object, State-Specific Object,
+#    OPD Construct, Basic Construct, Connector, Linked Thing (Refineable a Refinee jsou vlastnosti)
+# 4. Perseverance (C.9) chybí, druh věci plyne z její pozice ve větách
+# 5. Násobnost (C.4) zůstává tak, jak je napsaná (opm:multiplicity), meze má jen číselný rozsah (opm:Range)
+# 6. Vazba s událostí nebo podmínkou je stejná vazba s dalším typem (opm:EventLink, opm:ConditionLink) (C.14)
 
 @prefix opm:  <https://example.org/opm#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix owl:  <http://www.w3.org/2002/07/owl#> .
 @prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
 
-# --- model, OPDs, sentences (6.2.1, 14.2.2.6)
+# model, OPD, věty (6.2.1, 14.2.2.6)
 opm:Model    a owl:Class ; rdfs:comment "An OPM model read from one OPL text." .
 opm:OPD      a owl:Class ; rdfs:comment "Object-Process Diagram = one OPL paragraph (SD, SD1, ...) [ISO 14.2.2.6]." .
 opm:Sentence a owl:Class ; rdfs:comment "One OPL sentence of the input, with its position." .
@@ -43,13 +32,13 @@ opm:violates a owl:DatatypeProperty ; rdfs:comment "catalogue id of the rule a d
 opm:detail a owl:DatatypeProperty ; rdfs:comment "what is wrong, for the report" .
 opm:heads a owl:ObjectProperty ; rdfs:domain opm:Paragraph ; rdfs:range opm:OPD .
 
-# --- things and states (7.1-7.3)
+# věci a stavy (7.1-7.3)
 opm:Thing   a owl:Class ; rdfs:comment "Object or process [ISO 7.3.1]." .
 opm:Object  a owl:Class ; rdfs:subClassOf opm:Thing ; rdfs:comment "Object [ISO 7.1]." .
 opm:Process a owl:Class ; rdfs:subClassOf opm:Thing ; rdfs:comment "Process [ISO 7.2]." .
 opm:State   a owl:Class ; rdfs:comment "State (or attribute value) of an object [ISO 7.3.5, 7.3.5.5]." .
 
-# --- links (8-10)
+# vazby (8-10)
 opm:Link              a owl:Class ; rdfs:comment "Any link of the model." .
 opm:ProceduralLink    a owl:Class ; rdfs:subClassOf opm:Link ; rdfs:comment "[ISO 8.1]" .
 opm:TransformingLink  a owl:Class ; rdfs:subClassOf opm:ProceduralLink ; rdfs:comment "[ISO 9.1]" .
@@ -74,7 +63,7 @@ opm:ClassificationLink a owl:Class ; rdfs:subClassOf opm:FundamentalLink ; rdfs:
 opm:TaggedLink        a owl:Class ; rdfs:subClassOf opm:StructuralLink ; rdfs:comment "tagged structural link [ISO 10.2]" .
 opm:Fan               a owl:Class ; rdfs:comment "Link fan with XOR / OR / probabilistic semantics [ISO 12.2, 12.7]." .
 
-# --- refinement (14)
+# rozklad (14)
 opm:Refinement a owl:Class ; rdfs:comment "One edge of the OPD tree with the sentence that states it [ISO 14.2.2.6.1.1, 14.2.2.6.1.4]: opm:parent, opm:child (OPDs), opm:refines (the thing), opm:kind (in-zooming / unfolding), opm:sentence." .
 opm:parent a owl:ObjectProperty ; rdfs:domain opm:Refinement ; rdfs:range opm:OPD .
 opm:child  a owl:ObjectProperty ; rdfs:domain opm:Refinement ; rdfs:range opm:OPD .
@@ -82,7 +71,7 @@ opm:kind   a owl:DatatypeProperty ; rdfs:domain opm:Refinement ; rdfs:comment "i
 opm:InZoom  a owl:Class ; rdfs:comment "In-zooming of a process or object [ISO 14.2.1.3]." .
 opm:Unfold  a owl:Class ; rdfs:comment "Unfolding of a thing [ISO 14.2.1.2]." .
 
-# --- provenance and structure properties
+# původ a struktura
 opm:sentence   a owl:ObjectProperty ; rdfs:comment "the sentence that states this element" .
 opm:objectSentence  a owl:ObjectProperty ; rdfs:comment "first sentence that uses a thing as an object" .
 opm:processSentence a owl:ObjectProperty ; rdfs:comment "first sentence that uses a thing as a process" .
@@ -102,7 +91,7 @@ opm:parentOPD  a owl:ObjectProperty ; rdfs:comment "refinement edge of the OPD t
 opm:refines    a owl:ObjectProperty ; rdfs:comment "the thing an in-zoom / unfold / child OPD refines" .
 opm:childOPD   a owl:ObjectProperty .
 
-# --- link ends
+# konce vazeb
 opm:process   a owl:ObjectProperty ; rdfs:comment "process end of an object-process link" .
 opm:object    a owl:ObjectProperty ; rdfs:comment "object end of an object-process link" .
 opm:source    a owl:ObjectProperty ; rdfs:comment "source of a structural, invocation or exception link" .
@@ -128,7 +117,7 @@ opm:featureRole a owl:DatatypeProperty ; rdfs:comment "attribute / operation of 
 opm:exceptionKind a owl:DatatypeProperty ; rdfs:comment "overtime / undertime" .
 opm:duration  a owl:DatatypeProperty .
 
-# --- things, states and their properties
+# věci, stavy a jejich vlastnosti
 opm:name        a owl:DatatypeProperty .
 opm:stateOf     a owl:ObjectProperty ; rdfs:domain opm:State ; rdfs:range opm:Object .
 opm:declared    a owl:DatatypeProperty ; rdfs:range xsd:boolean ; rdfs:comment "state declared by a can be / is sentence" .
@@ -163,7 +152,7 @@ opm:distributedTo a owl:ObjectProperty ;
 opm:linkSpec    a owl:DatatypeProperty ;
     rdfs:comment "states and modifier of a procedural link as one string: two links of one kind with the same spec are one link written twice (OPM-8-004); added by the converter" .
 
-# --- structure the converter adds for the paths of the shapes
+# struktura pro cesty ve tvarech (přidává převod)
 opm:hasPart           a owl:ObjectProperty ; rdfs:comment "whole -> part, from an aggregation link [ISO 10.3.2]; added by the converter" .
 opm:hasFeature        a owl:ObjectProperty ; rdfs:comment "exhibitor -> feature, from an exhibition link [ISO 10.3.3]; added by the converter" .
 opm:hasSpecialization a owl:ObjectProperty ; rdfs:comment "general -> specialization, from a generalization link [ISO 10.3.4]; added by the converter" .
@@ -178,7 +167,7 @@ opm:primaryEssence    a owl:DatatypeProperty ; rdfs:domain opm:Model ; rdfs:comm
 opm:rule    a owl:AnnotationProperty ; rdfs:comment "on a shape: the catalogue id of its rule" .
 opm:profile a owl:AnnotationProperty ; rdfs:comment "on a shape: iso / opcloud / both" .
 
-# --- direct role properties object -> process, added by the converter
+# přímé vlastnosti objekt -> proces (přidává převod)
 opm:transformedBy a owl:ObjectProperty .
 opm:enables       a owl:ObjectProperty .
 opm:consumedBy a owl:ObjectProperty ; rdfs:subPropertyOf opm:transformedBy .

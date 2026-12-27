@@ -1,0 +1,104 @@
+Templates of domain rules: a rule written as a spec becomes a SHACL shape, its reading (one unambiguous English
+sentence written back from the spec, for the author to confirm) and its default message and hint. The meaning of
+each template is fixed, so the same spec always gives the same shape.
+
+  spec:
+    for:  <selector>                       who the rule is about
+    must: <constraint>      or      must_not: exist
+
+Selector (all its fields hold together): kind (process, object, thing, link, model); name (a name or a list of
+names); name_matches (a regular expression on the whole name); term (a selector named in the terms of the set);
+essence (physical, informatical); affiliation (systemic, environmental); human (true, false; objects only);
+is_a X (X or a specialization of X, over any number of levels); instance_of X (an instance of X or of a
+specialization of X); part_of X, feature_of X (a part or a feature of X: of X itself, of a specialization or an
+instance of X, or inherited by X from its general or class; not a part of a part); subprocess_of X (kind
+process: a subprocess of the in-zoom of X, "X zooms into A and B"; not a part, not inherited); position (kind
+process: first or last, a subprocess with no other subprocess of its in-zoom before / after it; all parallel
+subprocesses of the first step are first); parallel (kind process: true = a subprocess that shares its step with
+another subprocess of its in-zoom, false = a process that does not); feature (true = exhibited by a thing,
+false = not, attribute / operation = exhibited by a thing in this role); in (an OPD label
+such as SD, a
+list of labels, or leaf = an OPD without a refinement; a thing shown in it, a link written in it; needs OPD
+paragraphs); has, has_not (a condition: a link {link: K, with: <selector>, min: n} for a process or an object, or
+a state condition {states: [names]}, {states_min: n}, {state_marked: initial | final | default} for an object or a
+thing; not inside another condition); for kind link also link (its kind, below), object, process (selectors of its
+ends; procedural links only), state (a state the link names: a state-specified link or the from / to state of a
+change) and modifier (event, condition, none); for kind state (a declared state) also of (a selector of its object
+or attribute) and initial, final, default (true or false: the state is marked so); for kind opd (an OPD paragraph;
+needs OPD paragraphs) name (its label: SD, SD1, …), leaf (true: without a refinement) and refinement
+(in-zooming, unfolding or any: an OPD made by refining a thing: the OPD of an in-zoom sentence, or the child OPD of
+a refinement sentence "SD is refined by in-zooming / unfolding P in SD1").
+
+Constraints (the focus is the thing or link the rule is about):
+  {link: K, min: n, max: m}              number of different things linked to the focus by links of kind K
+  {link: K, with: <selector>, min, max}  the same, counting only the things of the selector
+  {link: K, only: <selector>}            every thing linked to the focus by links of kind K is of the selector
+  {exists: <selector>, min, max}         (for kind model) number of different things of the selector
+  {essence: …, affiliation: …}           property of the focus
+  {human: true | false}                  the focus is (not) in the list of humans
+  {name_matches: re}, {name_words_max: n}, {name_starts_with: [words]}   name of the focus (also of a state)
+  {name_contains_name_of: R}, {name_starts_with_name_of: R}, {name_ends_with_name_of: R}   (process, object,
+                                         thing) the name contains / starts / ends with the name of a related thing
+                                         R: {link: K} (a thing linked to it by K; process, object), exhibitor (the
+                                         thing that exhibits it), whole (the thing it is a part of), general (its
+                                         general), zoomed (the in-zoomed process of a subprocess); letter case
+                                         ignored; a feature's own name ("Price" of "Price of Order"); {link: K}: no
+                                         linked thing = a report; exhibitor, whole, general, zoomed: only things
+                                         that have one
+  {no_similar_name: true | final_s | case | [final_s, case]}   (process, object, thing) no other thing of its
+                                         kind has a name that differs only by a final s / es (true: or by letter
+                                         case); reported at the singular / at the first name in alphabetical order
+  {states: [names]}                      (object, thing) has at least these states (each missing one reported)
+  {states_only: [names]}                 has no other states (each other one reported)
+  {states_min: n, states_max: m}         number of its states
+  {state_marked: initial | final | default}   one of its states is marked so
+  {entered: true | <selector>}, {left: …}   (state) some process (of the selector) enters it: it is the to state of a
+                                         change or a result is in it ("yields s O"; a result without a state enters
+                                         the initial state); leaves it: the from state of a change or a consumption
+                                         in it ("consumes s O"; a consumption without a state leaves any state)
+  {entered_only: <selector>}, {left_only: …}   (state) every process that enters / leaves it is of the selector
+  comparison of two numbers, with one of more_than, fewer_than, as_many_as, at_least_as_many_as,
+  at_most_as_many_as (and no min, max, with, only):
+    {link: K, more_than: K2}             (process, object) things linked by K links against things linked by K2
+    {exists: <selector>, more_than: <selector>}   (model) things of the two selectors
+    {shows: <selector>, more_than: <selector>}    (OPD) things of the two selectors shown in it
+  {exhibits: [names]}, {attributes: [names]}, {operations: [names]}   has these features (any, attributes,
+                                         operations; may be combined; each missing one reported)
+  {exhibits_only: [names]}               has no other features (each other one reported)
+  {consists_of: <selector>, min, max}    number of different parts of the selector (a multiplicity such as
+                                         "4 Wheels" is not counted: it is one part)
+  {consists_only: [names]}               has no other parts (each other one reported)
+  {is_a: X}, {instance_of: X}            is X or a specialization of X; is an instance of X (or of a specialization)
+  {before: <selector>}, {after: …}       (process) comes before / after every process of the selector of the same
+                                         in-zoom (strictly: parallel ones break it; silent outside a common in-zoom)
+  {first: true}, {last: true}            no other subprocess of its in-zoom comes before / after it or in parallel
+  {no_use_before_yield: true | K | [K]}  (process) uses no object that a later or parallel subprocess of its in-zoom
+                                         yields; use = consumption, instrument or agent link (true: all three; K:
+                                         only these kinds), not a link with the condition modifier; an effect
+                                         before a later yield is left to the norm (it reports it)
+  {shows: <selector>, min, max}          (OPD) number of different things of the selector shown in it
+  {refined: in-zoomed | unfolded | any}  (process, object, thing) is refined so
+  {shown_in: [labels] | parent}          (process, object, thing) is shown in each of these OPDs (an OPD missing
+                                         in the model is not checked) / in the parent OPD of every OPD it is shown
+                                         in; needs OPD paragraphs
+  {no_cycle: invocation}                 (process) is on no cycle of invocation links through other processes (of 2
+                                         to 5 processes; a process that invokes itself, a loop, is not counted)
+  must_not: exist                        no thing, link or state of the selector (reported at each one)
+Kinds K of a link: consumption, result, effect, change (an effect with states), agent, instrument, and the groups
+transforming (consumption, effect, result), enabling (agent, instrument) and procedural (every procedural link);
+for kind link also invocation, exception, the structural kinds aggregation, exhibition, generalization,
+classification, tagged, structural, and any.
+Link counts also for change (a process changes objects; an object is changed by processes), invocation / invoked
+(a process invokes / is invoked by processes) and exception / handles_exception (a process has a time exception
+handled by a process / handles one of a process); these are counted in SPARQL.
+Features and parts include those inherited from generals and classes (ISO 10.3.4.2). A condition (has, has_not)
+can also be a structure condition: {exhibits | attributes | operations: [names]}, {consists_of: <selector>, min: n}.
+Without min and max, min is 1.
+
+Meaning: a link of a thing counts once even when it is written in several OPDs (the role properties of the RDF
+are one per pair of things); a thing has the procedural links of its generals too (ISO 10.3.4.2), not those of its
+class; a process does not satisfy a rule by a link of its subprocess or of the process it refines; a change link is
+an effect link; things known only from structural sentences have no kind and are left out by kind process and kind
+object (kind thing takes them). The states of a thing are its declared states and, for an attribute, the declared
+values of the attribute of the same name of its exhibitor's generals and classes; the states of an object are not
+inherited (ISO 10.3.4.2, as the rule OPM-9-036 of the norm).

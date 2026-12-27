@@ -1,93 +1,104 @@
 # OPM validator
 
-Validace OPL (Object-Process Language, ISO 19450:2024) pravidly SHACL. Každé hlášení má kód pravidla, řádek
-a sloupec, větu, článek normy a radu k opravě.
+Kontrola modelů v OPL (Object-Process Language) podle ISO 19450:2024 pomocí pravidel SHACL.
 
 ```
-OPL → parser (Lark, gramatika podle Annex A) → RDF (ontologie podle Annex C) → SHACL (pySHACL) → hlášení
+OPL -> parser (gramatika podle přílohy A) -> RDF (ontologie podle přílohy C) -> SHACL -> hlášení
 ```
 
-- `katalog/pravidla.yaml`: jediný zdroj pravidel (509 záznamů, každé „shall“ a „should“ normy); generují se z něj
-  tvary SHACL (`opmvalid/tvary.ttl`) i texty hlášení.
-- Kontrola: gramatika (115 pravidel) a SHACL (119 pravidel v 53 tvarech: 30 Core, 23 SPARQL).
-- Profily `iso` (výchozí) a `opcloud` (znění vět OPCloudu a jeho dvě pravidla navíc).
-- Závažnost: E (shall), W (should), I (informace).
-- Doménová pravidla: vlastní pravidla nad normou, i zadaná anglickou větou (níže).
+- **Hlášení** = kód pravidla, řádek a sloupec, věta, článek normy a rada k opravě.
+- **Závažnost:** E (norma říká "shall"), W ("should"), I (informace).
+- **Profily:** `iso` (výchozí) a `opcloud` (znění vět z OPCloudu a dvě pravidla navíc).
+- Katalog má 509 záznamů, každé "shall" a "should" normy. Program z nich kontroluje 233: 114 gramatikou a 119 pomocí SHACL.
 
-Popis, doklad správnosti a seznam tvarů a nálezů v normě: [`zprava/OPL_SHACL_validation.pdf`](zprava/OPL_SHACL_validation.pdf).
+## Ukázka
+
+```
+Operator handles Printing.
+Paper can be blank or printed.
+Printing requires Paper.
+Printing changes Paper from blank to printed.
+```
+
+```
+E OPM-8-004   line 4, col 1: "Paper" is linked to "Printing" twice (instrument in line 3, effect in line 4);
+              an object links to a process by only one procedural link.
+    "Printing changes Paper from blank to printed"
+    [ISO 8.1.2]  Fix: Keep only the strongest link (...), here the effect link: "Printing changes Paper
+                 from blank to printed." Leave "Paper" out of "Printing requires Paper."
+```
+
+Popis, ověření a seznam nálezů v normě: [`zprava/OPL_SHACL_validation.pdf`](zprava/OPL_SHACL_validation.pdf).
+
+Validátor používá [OPM LLM tester](https://github.com/JakubAvry/opm-llm-tester), měření toho, jak dobře píšou OPL jazykové modely.
+
+## Instalace
+
+Python 3.10 a novější.
+
+```
+git clone https://github.com/JakubAvry/opm-validation
+pip install -r opm-validation/requirements.txt
+```
 
 ## Spuštění
 
-Python 3.10+, `pip install -r requirements.txt`.
-
 ```
-python -m opmvalid.web [--port 8766] [--no-browser] [--timeout 120] [--ai-max-usd 1]
-python -m opmvalid model.opl [--profile iso|opcloud] [--format text|json] [--humans "A, B"] [--turtle out.ttl]
-                             [--domain domeny/knihovna.yaml ...]
-python -m opmvalid slozka/ [--format json]    # každý *.opl ve složce i podsložkách, výsledek po souborech
-python -m opmvalid --version
-python katalog/pravidlo.py 9-036 [--run]      # jedno pravidlo: katalog, tvar SHACL, testy
+python -m opmvalid.web                                  # web na http://127.0.0.1:8766
+python -m opmvalid model.opl --humans "Operator"        # jeden model
+python -m opmvalid slozka/ --format json                # všechny .opl ve složce, výstup JSON
+python -m opmvalid model.opl --turtle model.ttl         # uloží i model v RDF
 ```
 
-- `--humans`: kdo v modelu je člověk (pravidla o agentovi a nástroji); bez něj se tato pravidla nekontrolují.
-- Návratový kód: 0 bez chyb, 1 chyby, 2 vstup nejde přečíst.
-- Výsledek v JSON nese verzi validátoru (`"validator": "2.0.3"`), textový souhrn také.
-- API: `POST /api/check`, JSON `{"text": "...", "profile": "iso", "humans": ["Operator"], "domain": ["knihovna"]}`
-  → hlášení jako JSON; `domain` jsou jména sad (nepovinné).
+- `--humans` říká, kdo je v modelu člověk. Bez něj se pravidla o agentech nekontrolují.
+- Návratový kód: 0 bez chyb, 1 s chybami, 2 když vstup nejde přečíst.
+- API webu: `POST /api/check` s JSON `{"text": "...", "profile": "iso", "humans": ["Operator"]}`.
 
 ## Doménová pravidla
 
-Vlastní pravidla nad normou: sada v YAML (`domeny/<jméno>.yaml`, ukázka `domeny/knihovna.yaml`, vlastní sady
-v `domeny/local/`). Norma se nemění, hlášení sady mají její kód (`LIB-001`).
+Vlastní pravidla navíc k normě. Píšou se do YAML, ukázka je [`domeny/knihovna.yaml`](domeny/knihovna.yaml).
+
+```
+for:  {kind: process}
+must: {link: result, min: 1}        # Every process yields at least one object
+```
 
 ```
 python -m opmvalid model.opl --domain domeny/knihovna.yaml
-python -m opmvalid.domena check domeny/knihovna.yaml    # testy pravidel sady
-python -m opmvalid.domena add domeny/local/moje.yaml "Every process must yield something." [--write]
-python -m opmvalid.domena --help                        # list, show, export, další volby
+python -m opmvalid.domena check domeny/knihovna.yaml    # spustí testy pravidel
+python -m opmvalid.domena add domeny/local/moje.yaml "Every process must yield something." --write
 ```
 
-- Pravidlo je `spec` (šablona, SHACL vyrobí program; přehled v [`domeny/SABLONY.md`](domeny/SABLONY.md)), nebo
-  `shape` (tvar SHACL napsaný přímo). Každé má testovací modely `ok` a `fail`.
-- `add`: AI převede anglickou větu na šablonu, mimo šablony na žádost napíše tvar SHACL (`--shape`); zapíše se jen
-  pravidlo, jehož testy projdou. Klíč `OPENAI_API_KEY` (prostředí nebo `.env`), model v `opmvalid/domena_ai.py`.
-- Web: výběr sady u kontroly, správa sad na `/pravidla` (tam se zakládá i nová sada; nebo kopie `knihovna.yaml`
-  s jiným `domain` a `prefix`).
-
-## Testy
-
-```
-python testy/vse.py [--jena]
-```
-
-Platné věty (`testy/vety_platne.txt`), neplatné modely s očekávanými kódy, jeden na každý tvar SHACL
-(`testy/vety_neplatne.txt`), model z nové domény, web proti CLI, převod do RDF, 18 modelů z OPCloudu
-(`testy/reference/`), doménové sady a šablony (`testy/test_domena.py`, `testy/domena/sablony.txt`), vrstva AI
-bez sítě (`testy/test_domena_ai.py`).
-
-Volitelné, jinak se přeskočí:
-- `katalog/pokryti.py` a citace normy v `pravidlo.py` čtou text normy po stranách (`iso/sNNN.txt`, v `.gitignore`).
-  Z PDF normy ho vytvoří `pip install pypdf` a `python katalog/iso_text.py <ISO_19450_2024.pdf>`; jinou cestu dá
-  `OPM_ISO_PAGES`.
-- `--jena` srovná pySHACL s Apache Jena 5.2.0; potřebuje `nastroje/jdk-17.0.21+9-jre/` (Temurin JRE 17)
-  a `nastroje/apache-jena-5.2.0/`.
+- Šablony pravidel s příklady: [`domeny/SABLONY.md`](domeny/SABLONY.md). Co se do nich nevejde, jde napsat přímo v SHACL.
+- `add` nechá pravidlo z anglické věty navrhnout AI (klíč `OPENAI_API_KEY`). Zapíše se jen když projdou jeho testy.
+- Vlastní sady patří do `domeny/local/`, zakládat a upravovat jdou i na webu.
 
 ## Struktura
 
 ```
-opmvalid/   parser.py, opl.lark, rdf.py, ontologie.ttl, tvary.ttl, validate.py, syntax.py, web.py, __main__.py,
-            domena.py (sady), sablony.py (šablony -> SHACL), domena_ai.py (věta -> pravidlo)
-katalog/    pravidla.yaml, tvary.py (generuje tvary SHACL), pravidlo.py, pokryti.py, iso_text.py
-domeny/     sady doménových pravidel (knihovna.yaml; local/ vlastní), SABLONY.md
-testy/      testy a jejich data
-zprava/     zpráva v PDF
+opmvalid/       validátor: parser, převod do RDF, tvary SHACL, hlášení, doménová pravidla, web
+katalog/        pravidla.yaml = všechna pravidla normy, generují se z něj tvary SHACL i texty hlášení
+domeny/         sady doménových pravidel a přehled šablon
+testy/          testy, platné věty, chybné modely, 18 modelů z OPCloudu
+zprava/         zpráva v PDF
 ```
+
+## Testy
+
+```
+python testy/vse.py                     # všechny testy (+- 3min)
+python katalog/pravidlo.py 9-036        # jedno pravidlo: norma, tvar SHACL, testy
+```
+
+- `--jena` porovná výsledky i s Apache Jena 5.2.0 (`nastroje/apache-jena-5.2.0/` a `nastroje/jdk-17.0.21+9-jre/`).
+- Text normy v repu není, je chráněný. Kontroly, které ho potřebují, se bez něj přeskočí. Z PDF ho připraví `katalog/iso_text.py`.
 
 ## Změny
 
-**2.0.3** (opravy):
-- Stejný vstup dává vždy stejná hlášení ve stejném pořadí.
-- Změna do jednoho z více stavů podle přílohy A („changes X from a to b or c“, „from a or b to c“) už není chyba.
-- Tvar „X exhibits A of X.“ z obrázku C.2 normy už není chyba; v profilu ISO je jen informace I (nález N-063).
-- Rady s hotovou větou: podmínka a změna téhož objektu jedinou větou (OPM-8-004), změny do více stavů,
-  „from any other state“ (OPM-12-009), jméno s „of“ (OPM-10-050).
+**2.0.4**
+- Přepsaný kód a české komentáře.
+- Méně falešných hlášení (OPM-10-037, 14-055, 14-088), opravený převod vět "from any other state to" a "can be either / one of".
+- Sloveso bez "s" ("Printing consume Paper.") je chyba.
+- Čtou se i jména začínající písmenem s diakritikou.
+- Přesnější rada u dvojité vazby (OPM-8-004).
+- Rychlejší kontrola modelů, kde se opakují stejné věty.

@@ -1,3 +1,3 @@
-"""opmvalid: validation of OPL against ISO 19450 rules expressed in SHACL."""
+"""Validace OPL podle pravidel ISO 19450 zapsaných v SHACL"""
 
-VERSION = "2.0.3"         # in every report (field validator), the text summary, the web page and --version
+VERSION = "2.0.4"       # v každém hlášení, na webu a u --version

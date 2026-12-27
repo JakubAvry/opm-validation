@@ -1,1194 +1,1132 @@
-"""OPL -> RDF: the parse trees of parser.py become a graph by the ontology ontologie.ttl.
+"""Převod OPL do RDF
 
-Every link is a node with its provenance (sentence: line, column, text; OPD paragraph). After all sentences the
-converter adds what follows from the whole model: the kinds of things (from their positions), default generic
-properties (7.3.4), direct role properties object -> process, in-zoom order, the OPD tree and, when the input
-gives it, who is a human. Inheritance is not materialised.
+Strom každé věty z parseru se převede na uzly a vazby podle ontologie (ontologie.ttl)
+- každá vazba je vlastní uzel, který ví ze které věty a OPD je
+- co plyne až z celého modelu (druhy věcí, výchozí vlastnosti, in-zoom...) doplní model.py
 
-Usage (in the repository root): python -m opmvalid.rdf <model.opl> [--turtle out.ttl] [--humans "A, B"]
+Použití:
+python -m opmvalid.rdf <model.opl>
+--turtle out.ttl        uloží graf
+--humans "A, B"         objekty, které jsou lidé
 """
-from __future__ import annotations
 
+from __future__ import annotations
+import argparse
 import re
 import sys
-from collections import Counter, defaultdict
-from decimal import Decimal
+from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
-
-from lark import Token, Tree
-from rdflib import RDF, Graph, Literal, Namespace, XSD
-
-from . import config, parser
+from lark import Tree
+from rdflib import RDF, Graph, Literal, Namespace
+from rdflib.term import Node
+from . import config, model, parser, trees
 
 OPM = Namespace(config.OPM_NS)
 M = Namespace(config.MODEL_NS)
 
-LINK_OF = {"consumption": "ConsumptionLink", "result": "ResultLink", "effect": "EffectLink", "change": "ChangeLink",
-           "agent": "AgentLink", "instrument": "InstrumentLink"}
-ROLE = {"ConsumptionLink": "consumedBy", "ResultLink": "yieldedBy", "EffectLink": "affectedBy",
-        "ChangeLink": "affectedBy", "AgentLink": "agentOf", "InstrumentLink": "instrumentOf"}
-SUPER = {"ConsumptionLink": ["TransformingLink", "ProceduralLink", "Link"],
-         "ResultLink": ["TransformingLink", "ProceduralLink", "Link"],
-         "EffectLink": ["TransformingLink", "ProceduralLink", "Link"],
-         "ChangeLink": ["EffectLink", "TransformingLink", "ProceduralLink", "Link"],
-         "AgentLink": ["EnablingLink", "ProceduralLink", "Link"],
-         "InstrumentLink": ["EnablingLink", "ProceduralLink", "Link"],
-         "InvocationLink": ["Link"], "ExceptionLink": ["Link"],
-         "AggregationLink": ["FundamentalLink", "StructuralLink", "Link"],
-         "ExhibitionLink": ["FundamentalLink", "StructuralLink", "Link"],
-         "GeneralizationLink": ["FundamentalLink", "StructuralLink", "Link"],
-         "ClassificationLink": ["FundamentalLink", "StructuralLink", "Link"],
-         "TaggedLink": ["StructuralLink", "Link"]}
-PROCESS_END = {"consumption", "result", "effect", "change", "agent", "instrument"}
-NUMWORDS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-NUMWORDS["twenty"] = 20
+# věta -> třída vazby
+LINK_OF = {
+    "consumption": "ConsumptionLink",
+    "result": "ResultLink",
+    "effect": "EffectLink",
+    "change": "ChangeLink",
+    "agent": "AgentLink",
+    "instrument": "InstrumentLink",
+}
+# třída vazby -> její nadtřídy
+SUPER = {
+    "ConsumptionLink": ["TransformingLink", "ProceduralLink", "Link"],
+    "ResultLink": ["TransformingLink", "ProceduralLink", "Link"],
+    "EffectLink": ["TransformingLink", "ProceduralLink", "Link"],
+    "ChangeLink": ["EffectLink", "TransformingLink", "ProceduralLink", "Link"],
+    "AgentLink": ["EnablingLink", "ProceduralLink", "Link"],
+    "InstrumentLink": ["EnablingLink", "ProceduralLink", "Link"],
+    "InvocationLink": ["Link"],
+    "ExceptionLink": ["Link"],
+    "AggregationLink": ["FundamentalLink", "StructuralLink", "Link"],
+    "ExhibitionLink": ["FundamentalLink", "StructuralLink", "Link"],
+    "GeneralizationLink": ["FundamentalLink", "StructuralLink", "Link"],
+    "ClassificationLink": ["FundamentalLink", "StructuralLink", "Link"],
+    "TaggedLink": ["StructuralLink", "Link"],
+}
+# věta (pravidlo gramatiky) -> metoda, která ji převede
+READERS = {
+    "consumption": "transforming",
+    "result": "transforming",
+    "effect": "transforming",
+    "instrument": "transforming",
+    "agent": "transforming",
+    "fig_agent_procs": "agent_of_processes",
+    "change": "change",
+    "ax_cond_there_is": "condition",
+    "opc_cond_negation": "condition",
+    "invocation": "invocation",
+    "exception": "exception",
+    "opc_duration": "duration",
+    "probabilistic": "probabilistic",
+    "generic_property": "properties",
+    "state_enum": "states_sentence",
+    "state_enum_open": "states_sentence",
+    "single_state": "states_sentence",
+    "state_mark": "states_sentence",
+    "states_mark": "states_sentence",
+    "ax_combined_state": "states_sentence",
+    "opc_stateful": "states_sentence",
+    "state_sentence": "states_sentence",
+    "aggregation": "aggregation",
+    "exhibition": "exhibition",
+    "state_characterization": "state_characterization",
+    "attribute_value": "attribute",
+    "attribute_range": "attribute",
+    "attribute_range_clause": "attribute",
+    "instantiation": "instantiation",
+    "ax_instances": "instantiation",
+    "tagged_null": "tagged",
+    "tagged_uni": "tagged",
+    "reciprocal": "tagged",
+    "reciprocal_null": "tagged",
+    "opc_reciprocal_null": "tagged",
+    "zoom": "zoom",
+    "ax_zoom_new_diagram": "zoom",
+    "unfold": "unfold",
+    "unfold_new_diagram": "unfold",
+    "refinement": "refinement",
+    "folding": "folding",
+}
+READERS_BY_PREFIX = {
+    "event_": "event",
+    "cond_": "condition",
+    "gen_": "generalization",
+    "ax_gen": "generalization",
+}
+CONDITION_READERS = {
+    "cond_agent": "condition_agent",
+    "cond_requires_that": "condition_requires",
+    "opc_cond_negation": "condition_negation",
+    "ax_cond_there_is": "condition_there_is",
+    "cond_if": "condition_if",
+    "cond_occurs": "condition_occurs",
+    "cond_fan": "condition_fan",
+    "cond_agent_fan": "condition_agent_fan",
+    "cond_requires_fan": "condition_requires_fan",
+}
+# věty s událostí a pravidlo, že obě jména objektu jsou stejná
+EVENT_LINK = {"event_consumption": "consumption", "event_effect": "effect", "event_instrument": "instrument"}
+EVENT_RULE = {
+    "event_consumption": "OPM-9-092",
+    "event_effect": "OPM-9-096",
+    "event_instrument": "OPM-9-102",
+    "event_change": "OPM-9-109",
+    "event_change_any": "OPM-9-115",
+}
+# věty s podmínkou: pravidlo bez stavu a se stavem
+CONDITION_RULE = {
+    "consumption": ("OPM-9-132", "OPM-9-144"),
+    "effect": ("OPM-9-135", "OPM-9-135"),
+    "agent": ("OPM-9-138", "OPM-9-157"),
+    "instrument": ("OPM-9-141", "OPM-9-160"),
+}
+FAN_RULE = "OPM-12-019"
+VERB_LINK = {"consumes": "consumption", "yields": "result", "affects": "effect", "requires": "instrument"}
+STATE_MARKS = {"initial": OPM.isInitial, "final": OPM.isFinal, "default": OPM.isDefault}
+DEFAULT_TAG = {"tagged_null": "relates to", "reciprocal_null": "related", "opc_reciprocal_null": "equivalent"}
+RECIPROCAL = ("reciprocal", "reciprocal_null", "opc_reciprocal_null")
+
 RANGE = re.compile(r"(\d+(?:[.,]\d+)?|[A-Za-z]+) (?:to|through) (\d+(?:[.,]\d+)?|[A-Za-z]+)")
-AMOUNT = re.compile(r"^(\d+(?:[.,]\d+)?|[A-Za-z]+)\s+(\S.*)$")
+OPD_LABEL = re.compile(r"SD\d*(?:\.\d+)*")
+PLURALS = (("ies", "y"), ("es", ""), ("s", ""))     # koncovka -> jednotné číslo
 
 
-def number(word: str):
-    """A number written in digits ("2", "0,5") or as a word of the grammar ("two"); None for a parameter."""
-    w = word.lower().replace(",", ".")
-    if w in NUMWORDS:
-        return Decimal(NUMWORDS[w])
-    try:
-        return Decimal(w)
-    except ArithmeticError:
-        return None
-
-
-def amount(duration: str):
-    """ "5 hours" -> (Decimal(5), "hour"); None when the number is a parameter."""
-    m = AMOUNT.match(duration.strip())
-    value = number(m.group(1)) if m else None
-    return (value, m.group(2).lower().rstrip("s")) if value is not None else None
+@dataclass
+class End:
+    """Objekt na konci vazby"""
+    name: str | None
+    state: str | None = None
+    multiplicity: str | None = None
+    where: str | None = None        # omezení za "where"
 
 
 def slug(text: str) -> str:
+    """Text pro adresu uzlu"""
     return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_") or "x"
 
 
-def toks(t) -> list:
-    return [str(c) for c in t.children if isinstance(c, Token)]
+def opd_labels(tree: Tree) -> list[str]:
+    return [word for word in trees.tokens(tree) if OPD_LABEL.fullmatch(word)]
 
 
-def words(t) -> str:
-    """All tokens under t, as written (multiplicity, constraint)."""
-    return " ".join(str(x) for x in t.scan_values(lambda x: isinstance(x, Token)))
-
-
-def kids(t, name=None) -> list:
-    return [c for c in t.children if isinstance(c, Tree) and (name is None or c.data == name)]
+def change_items(tree: Tree) -> list[Tree]:
+    """Části věty typu "Object from state to state" """
+    return [child for child in trees.children(tree) if child.data.startswith(("change", "opc_change"))]
 
 
 class Builder:
+    """Graf jednoho modelu"""
+
     def __init__(self, humans: set | None = None, primary_essence: str | None = None):
-        self.g = Graph()
-        self.g.bind("opm", OPM)
-        self.g.bind("m", M)
-        self.kind = defaultdict(set)          # thing name -> {"object", "process"}
-        self.kind_at = {}                     # (thing name, kind) -> first sentence that uses it so
-        self.things = {}
-        self.states = {}
-        self.n = 0
+        self.graph = Graph()
+        self.graph.bind("opm", OPM)
+        self.graph.bind("m", M)
         self.humans = humans
         self.primary_essence = primary_essence
-        self.stated = defaultdict(dict)       # thing -> {"essence": v, "affiliation": v}
+        self.count = 0      # pro jména uzlů l1, atd.
+        self.addresses = set()      # adresy věcí a stavů
+
+        # co je v modelu
+        self.things = {}        # jméno -> uzel
+        self.states = {}        # (objekt, stav) -> uzel
+        self.kinds = defaultdict(set)       # jméno -> {"object", "process"}
+        self.kind_sentence = {}     # (jméno, druh) -> první věta, kde tak je
+        self.stated = defaultdict(dict)     # jméno -> vlastnosti, které text uvádí
+        self.zooms: list[model.Zoom] = []
+        self.values = []        # (atribut, hodnota, věta) z vět "Attribute of X is v."
+
+        # co se ví o celém textu předem (survey)
+        self.names = set()      # všechna jména
+        self.named_elsewhere = set()        # jména i jinde než na začátku věty
+        self.declared = defaultdict(set)        # objekt -> jeho stavy
+
+        # právě čtená věta
         self.sentence = None
         self.opd = None
-        self.zooms = []                       # (process, steps [[names]], interim [names], opd, child opd)
         self.path = None
-        self.start = None                     # position of the sentence proper (after a path label)
-        self.declared = {}                    # thing name -> declared states (whole model; for initial_state)
-        self.named_elsewhere = set()          # names used not at the start of a sentence
-        self.names = set()                    # every name written in the text (for a plural form, singular())
-        self.values = []                      # (feature, value, sentence) of "Attribute of X is v." sentences
+        self.start = None       # kde věta začíná (za jménem cesty)
+        self.last_owner = None      # objekt poslední věty o stavech
 
-    # ---------------------------------------------------------------- nodes
+    # uzly
 
-    def new(self, prefix: str):
-        self.n += 1
-        return M[f"{prefix}{self.n}"]
+    def add(self, node, prop, value) -> None:
+        """Trojice do grafu (text a číslo jako Literal)"""
+        if not isinstance(value, Node):
+            value = Literal(value)
+        self.graph.add((node, prop, value))
+
+    def new(self, prefix: str, kind=None):
+        """Nový uzel (kind = jeho třída)"""
+        self.count += 1
+        node = M[f"{prefix}{self.count}"]
+        if kind is not None:
+            self.add(node, RDF.type, kind)
+        return node
+
+    def address(self, text: str):
+        """Volná adresa uzlu, "Order_Checking" a "Order Checking" by jinak byly jeden uzel"""
+        node = M[text]
+        number = 2
+        while node in self.addresses:
+            node = M[f"{text}_{number}"]
+            number += 1
+        self.addresses.add(node)
+        return node
 
     def thing(self, name: str, kind: str | None = None):
-        node = self.things.get(name)
-        if node is None:
-            node = M["t_" + slug(name)]
+        """Uzel věci (kind = object nebo process, pokud to z věty plyne)"""
+        if name not in self.things:
+            node = self.address("t_" + slug(name))
             self.things[name] = node
-            self.g.add((node, RDF.type, OPM.Thing))
-            self.g.add((node, OPM.name, Literal(name)))
+            self.add(node, RDF.type, OPM.Thing)
+            self.add(node, OPM.name, name)
             if " of " in name and not name.startswith("State "):
-                feat, owner = name.split(" of ", 1)
-                self.g.add((node, OPM.featureOf, self.thing(owner)))
+                owner = name.split(" of ", 1)[1]
+                self.add(node, OPM.featureOf, self.thing(owner))
+        node = self.things[name]
         if kind:
-            self.kind[name].add(kind)
-            if self.sentence is not None and (name, kind) not in self.kind_at:
-                self.kind_at[(name, kind)] = self.sentence
+            self.kinds[name].add(kind)
+            if self.sentence is not None:
+                self.kind_sentence.setdefault((name, kind), self.sentence)
         if self.opd is not None:
-            self.g.add((node, OPM.shownIn, self.opd))
+            self.add(node, OPM.shownIn, self.opd)
         return node
 
     def state(self, owner: str, name: str, declared: bool = False):
+        """Uzel stavu (declared = text říká, že objekt ten stav má)"""
         key = (owner, name)
-        node = self.states.get(key)
-        if node is None:
-            node = M[f"s_{slug(owner)}__{slug(name)}"]
+        if key not in self.states:
+            node = self.address(f"s_{slug(owner)}__{slug(name)}")
             self.states[key] = node
-            self.g.add((node, RDF.type, OPM.State))
-            self.g.add((node, OPM.name, Literal(name)))
-            self.g.add((node, OPM.stateOf, self.thing(owner, "object")))
+            self.add(node, RDF.type, OPM.State)
+            self.add(node, OPM.name, name)
+            self.add(node, OPM.stateOf, self.thing(owner, "object"))
         if declared:
-            self.g.add((node, OPM.declared, Literal(True)))
-        return node
-
-    def link(self, cls: str, **ends):
-        node = self.new("l")
-        self.g.add((node, RDF.type, OPM[cls]))
-        for parent in SUPER.get(cls, []):
-            self.g.add((node, RDF.type, OPM[parent]))
-        self.g.add((node, OPM.sentence, self.sentence))
-        if self.opd is not None:
-            self.g.add((node, OPM.inOPD, self.opd))
-        if self.path:
-            self.g.add((node, OPM.pathLabel, Literal(self.path)))
-        for prop, value in ends.items():
-            if value is not None:
-                self.g.add((node, OPM[prop], value))
-        return node
-
-    # ---------------------------------------------------------------- tree helpers
-
-    def ref(self, t) -> str:
-        if t.data == "thing":
-            name = " ".join(str(c) for c in t.children if isinstance(c, Token))
-            for u in kids(t, "unit"):
-                name += " in " + " ".join(toks(u))
-            return name
-        if t.data == "feature":
-            return " of ".join(self.ref(c) for c in kids(t))
-        raise ValueError(t.data)
-
-    def is_ref(self, t) -> bool:
-        return isinstance(t, Tree) and t.data in ("thing", "feature")
-
-    def obj(self, t) -> dict:
-        """obj: [mult] [state] ref [opc_at_state] [where] -> {name, mult, state, where}."""
-        info = {"name": None, "mult": None, "state": None, "where": None}
-        for c in kids(t):
-            if c.data == "mult":
-                info["mult"] = words(c)
-            elif c.data == "state":
-                info["state"] = " ".join(toks(c))
-            elif c.data == "opc_at_state":
-                info["state"] = " ".join(toks(kids(c, "state")[0]))
-            elif c.data == "where":
-                info["where"] = ", ".join(words(k) for k in kids(c, "constraint"))
-            elif self.is_ref(c):
-                info["name"] = self.ref(c)
-        if info["state"] is None and info["mult"] is None and self.start is not None \
-                and getattr(t.meta, "start_pos", None) == self.start:
-            split = self.initial_state(info["name"])
-            if split:
-                info["state"], info["name"] = split
-        if info["mult"] is not None:
-            info["name"] = self.singular(info["name"])
-        return info
-
-    def singular(self, name: str) -> str:
-        """With a multiplicity, and for the general of several specializations, OPL writes the name in plural
-        ("Two Nurses handle ...", "Car, Aircraft, and Ship are Vehicles.", 11.1, Figures 25, 33). The plural is
-        the same thing as its singular only when the singular is a name written elsewhere in the text or given
-        in the list of humans: no English morphology is guessed, a plural without a known singular stays as it
-        is."""
-        head, _, last = name.rpartition(" ")
-        for ending, repl in (("ies", "y"), ("es", ""), ("s", "")):
-            if last.endswith(ending) and len(last) > len(ending) + 1:
-                cand = (head + " " if head else "") + last[:-len(ending)] + repl
-                if cand in self.names or (self.humans is not None and cand.lower() in self.humans):
-                    return cand
-        return name
-
-    def initial_state(self, name: str):
-        """A state at the start of a sentence is capitalised (9.4.1 NOTE): "Ready Operator handles Printing." The
-        name is read as state + object only when the object declares that state and the whole name is not a thing
-        used elsewhere in the model; otherwise it stays one name."""
-        parts = name.split()
-        if name in self.declared or name in self.named_elsewhere:
-            return None
-        for k in range(1, len(parts)):
-            state, rest = " ".join(parts[:k]).lower(), " ".join(parts[k:])
-            if state in self.declared.get(rest, ()):
-                return state, rest
-        return None
-
-    def objs(self, t) -> list:
-        return [self.obj(c) for c in kids(t, "obj")]
-
-    def refs(self, t) -> list:
-        return [self.ref(c) for c in kids(t) if self.is_ref(c)]
-
-    def states_of(self, t) -> list:
-        return [" ".join(toks(c)) for c in t.iter_subtrees_topdown() if c.data == "state"]
-
-    # ---------------------------------------------------------------- procedural
-
-    def ranges(self, mult: str):
-        """Every numeric range of a multiplicity ("5 to 3", "2 through 4") as a node with its bounds (OPM-11-023)."""
-        for m in RANGE.finditer(mult or ""):
-            lower, upper = number(m.group(1)), number(m.group(2))
-            if lower is not None and upper is not None:
-                node = self.new("r")
-                self.g.add((node, RDF.type, OPM.Range))
-                self.g.add((node, OPM["lower"], Literal(lower)))      # OPM.lower would be the method of str
-                self.g.add((node, OPM["upper"], Literal(upper)))
-                self.g.add((node, OPM.text, Literal(m.group(0))))
-                self.g.add((node, OPM.sentence, self.sentence))
-
-    def object_end(self, info: dict, link, process: str | None = None):
-        o = self.thing(info["name"], "object")
-        self.g.add((link, OPM.object, o))
-        if info["mult"]:
-            self.g.add((link, OPM.multiplicity, Literal(info["mult"])))
-            self.ranges(info["mult"])
-        if info.get("where"):
-            self.g.add((link, OPM.constraint, Literal(info["where"])))
-        if info["state"]:
-            self.g.add((link, OPM.state, self.state(info["name"], info["state"])))
-
-    def procedural(self, kind: str, process: str, info: dict, modifier: str | None = None):
-        cls = LINK_OF[kind]
-        link = self.link(cls, process=self.thing(process, "process"))
-        self.object_end(info, link)
-        if modifier:
-            self.g.add((link, OPM.modifier, Literal(modifier)))
-            self.g.add((link, RDF.type, OPM.EventLink if modifier == "event" else OPM.ConditionLink))
-        return link
-
-    def fan(self, kind: str, links: list, convergent: str):
-        node = self.new("f")
-        self.g.add((node, RDF.type, OPM.Fan))
-        self.g.add((node, OPM.fanKind, Literal(kind)))
-        self.g.add((node, OPM.sentence, self.sentence))
-        self.g.add((node, OPM.convergentEnd, self.things[convergent]))
-        for link in links:
-            self.g.add((node, OPM.member, link))
-        return node
-
-    def transforming(self, kind: str, t):
-        """consumption / result / effect / instrument with lists and fans."""
-        head = kids(t)
-        if head and head[0].data in ("fan_head_or", "fan_head_xor"):          # fan of processes, one object
-            fan_kind = "or" if head[0].data == "fan_head_or" else "xor"
-            procs = self.refs(kids(t, "proc_alts")[0])
-            info = self.obj(kids(t, "obj")[0])
-            links = [self.procedural(kind, p, info) for p in procs]
-            self.fan(fan_kind, links, info["name"])
-            return
-        process = self.ref(head[0])
-        if kids(t, "any_of") or kids(t, "one_of"):
-            fan_kind = "or" if kids(t, "any_of") else "xor"
-            infos = self.objs(kids(t, "obj_alts")[0])
-            links = [self.procedural(kind, process, i) for i in infos]
-            self.fan(fan_kind, links, process)
-            return
-        for info in self.objs(kids(t, "obj_list")[0]):
-            self.procedural(kind, process, info)
-
-    def agent(self, t):
-        head = kids(t)
-        if head[0].data in ("fan_head_or", "fan_head_xor"):
-            fan_kind = "or" if head[0].data == "fan_head_or" else "xor"
-            infos = self.objs(kids(t, "obj_alts")[0])
-            process = self.ref([c for c in head if self.is_ref(c)][-1])
-            links = [self.procedural("agent", process, i) for i in infos]
-            self.fan(fan_kind, links, process)
-            return
-        if kids(t, "any_of") or kids(t, "one_of"):
-            fan_kind = "or" if kids(t, "any_of") else "xor"
-            info = self.obj(kids(t, "obj")[0])
-            links = [self.procedural("agent", p, info) for p in self.refs(kids(t, "proc_alts")[0])]
-            self.fan(fan_kind, links, info["name"])
-            return
-        process = self.ref([c for c in head if self.is_ref(c)][-1])
-        for info in self.objs(kids(t, "obj_list")[0]):
-            self.procedural("agent", process, info)
-
-    def change_item(self, process: str, t, modifier: str | None = None):
-        link = self.link("ChangeLink", process=self.thing(process, "process"))
-        if modifier:
-            self.g.add((link, OPM.modifier, Literal(modifier)))
-            self.g.add((link, RDF.type, OPM.EventLink if modifier == "event" else OPM.ConditionLink))
-        obj = self.ref([c for c in kids(t) if self.is_ref(c)][0])
-        self.g.add((link, OPM.object, self.thing(obj, "object")))
-        states = [" ".join(toks(c)) for c in kids(t, "state")]
-        if t.data in ("change_io", "change_in", "change_in_alts", "opc_change_any") and (states or t.data == "change_in_alts"):
-            if t.data == "change_in_alts":
-                for s in self.states_of(kids(t, "states_or")[0]):
-                    self.g.add((link, OPM.fromState, self.state(obj, s)))
-            elif not (t.data == "opc_change_any" and "any" in toks(t)[:1]):
-                self.g.add((link, OPM.fromState, self.state(obj, states[0])))
-        if t.data in ("change_out", "opc_change_to_state") and states:
-            self.g.add((link, OPM.toState, self.state(obj, states[0])))
-        if t.data == "change_in_alts" and states:
-            self.g.add((link, OPM.toState, self.state(obj, states[-1])))
-        for ts in kids(t, "to_state") + kids(t, "to_alts"):
-            for s in self.states_of(ts):
-                self.g.add((link, OPM.toState, self.state(obj, s)))
-        return link
-
-    def change(self, t):
-        head = kids(t)
-        process = self.ref(head[0])
-        items = [c for c in head[1:] if c.data.startswith("change_") or c.data.startswith("opc_change")]
-        links = [self.change_item(process, c) for c in items]
-        if kids(t, "any_of") or kids(t, "one_of"):
-            self.fan("or" if kids(t, "any_of") else "xor", links, process)
-
-    def event(self, kind: str, t):
-        parts = kids(t)
-        if kind == "event_agent":
-            self.procedural("agent", self.ref(parts[1]), self.obj(parts[0]), "event")
-            return
-        if kind == "event_agent_fan":                      # Table 23: B initiates and handles exactly one of P, Q
-            agent = self.obj(parts[0])
-            links = [self.procedural("agent", p, agent, "event") for p in self.refs(kids(t, "proc_alts")[0])]
-            self.fan("or" if kids(t, "any_of") else "xor", links, agent["name"])
-            return
-        initiator = self.obj(parts[0])
-        if kind == "event_fan":                            # Tables 22, 23: B initiates exactly one of P, Q, which ...
-            self.event_fan(t, initiator)
-            return
-        process = self.ref(parts[1])
-        self.same_object(kind, initiator, parts)
-        if kind == "event_consumption":
-            self.procedural("consumption", process, initiator, "event")
-        elif kind == "event_effect":
-            self.procedural("effect", process, initiator, "event")
-        elif kind == "event_instrument":
-            self.procedural("instrument", process, initiator, "event")
-        elif kind in ("event_change", "event_change_any"):
-            self.change_item(process, parts[2], "event")
-
-    def event_fan(self, t, initiator: dict):
-        """One event link per process of the fan; the tail names the object again ("which consumes Paper") or
-        only the process ("which affects the occurring process")."""
-        procs = self.refs(kids(t, "proc_alts")[0])
-        tail = kids(t, "event_tail")[0]
-        verb = toks(tail)[0]
-        again = self.obj(kids(tail, "obj")[0])["name"] if kids(tail, "obj") else None
-        if again is not None and again != initiator["name"]:
-            self.defect("OPM-12-019", f'"{initiator["name"]}" initiates, but "{again}" is the object after "which"')
-        k = {"consumes": "consumption", "affects": "effect", "requires": "instrument"}[verb]
-        links = [self.procedural(k, p, initiator, "event") for p in procs]
-        self.fan("or" if kids(t, "any_of") else "xor", links, initiator["name"])
-
-    EVENT_RULE = {"event_consumption": "OPM-9-092", "event_effect": "OPM-9-096", "event_instrument": "OPM-9-102",
-                  "event_change": "OPM-9-109", "event_change_any": "OPM-9-115"}
-
-    def same_object(self, kind: str, initiator: dict, parts: list):
-        """An event sentence names the initiating object twice (9.5.2): "<Object> initiates <Process>, which consumes
-        <Object>." The grammar cannot require the two names (and the initiating and input state) to be equal."""
-        rule = self.EVENT_RULE.get(kind)
-        if rule is None or len(parts) < 3:
-            return
-        if kind == "event_consumption" and initiator["state"]:
-            rule = "OPM-9-106"
-        second = parts[2]
-        if second.data == "obj":
-            other = self.obj(second)
-            name, state = other["name"], other["state"]
-        else:                                              # change item: Object from s1 to s2
-            refs = [c for c in kids(second) if self.is_ref(c)]
-            name = self.ref(refs[0]) if refs else None
-            states = [" ".join(toks(c)) for c in kids(second, "state")]
-            state = states[0] if states and second.data in ("change_io", "change_in", "change_in_alts") else None
-        if name != initiator["name"]:
-            self.defect(rule, f'"{initiator["name"]}" initiates, but "{name}" is the object after "which"')
-        elif kind == "event_instrument" and initiator["state"] != state:
-            self.defect("OPM-9-121", f'the initiating state "{initiator["state"] or "-"}" differs from the required '
-                                     f'state "{state or "-"}"')
-        elif kind == "event_change" and initiator["state"] and state and initiator["state"] != state:
-            self.defect("OPM-9-109" if second.data == "change_io" else "OPM-9-112",
-                        f'the initiating state "{initiator["state"]}" is not the input state "{state}"')
-
-    def defect(self, rule: str, detail: str):
-        """A wording defect of the sentence itself, found while reading it; validate.py reports it with the
-        catalogue entry (opm:Defect with opm:violates = rule id, opm:detail = what is wrong)."""
-        node = self.new("d")
-        self.g.add((node, RDF.type, OPM.Defect))
-        self.g.add((node, OPM.violates, Literal(rule)))
-        self.g.add((node, OPM.sentence, self.sentence))
-        self.g.add((node, OPM.detail, Literal(detail)))
-
-    def condition(self, kind: str, t):
-        parts = kids(t)
-        if kind in ("cond_fan", "cond_agent_fan", "cond_requires_fan"):
-            self.condition_fan(kind, t)
-            return
-        wrong = []                                         # wording defects of the sentence itself (9.5.3)
-        if kind == "cond_agent":                           # <Agent> handles <Process> if <Agent> ..., else ...
-            info, process = self.obj(parts[0]), self.ref(parts[1])
-            cond = self.subject(self.subject_node(t))
-            if cond["name"] != info["name"]:
-                wrong.append(f'"{info["name"]}" handles, but the condition is on "{cond["name"]}"')
-            elif info["state"] and cond["state"] and info["state"] != cond["state"]:
-                wrong.append(f'the agent state "{info["state"]}" is not the condition state "{cond["state"]}"')
-            else:
-                info["state"] = info["state"] or cond["state"]     # the condition state is the state of the link
-            self.skip_check(wrong, t, process)
-            self.procedural("agent", process, info, "condition")
-            self.cond_report("agent", {"state": info["state"] or cond["state"]}, None, wrong)
-            return
-        if kind == "cond_requires_that":
-            process, info = self.ref(parts[0]), self.subject(self.subject_node(t))
-            self.skip_check(wrong, t, process)
-            self.procedural("instrument", process, info, "condition")
-            self.cond_report("instrument", info, None, wrong)
-            return
-        if kind == "opc_cond_negation":
-            neg = kids(t, "opc_negation")[0]
-            link = self.procedural("instrument", self.ref(parts[0]), self.negated(neg), "condition")
-            self.g.add((link, RDF.type, OPM.NegationLink))
-            return
-        if kind == "ax_cond_there_is":
-            process = self.ref(parts[0])
-            info = {"name": self.ref(parts[2]), "mult": None, "state": " ".join(toks(parts[1]))}
-            effect = kids(t, "cond_effect")[0]
-            self.skip_check(wrong, t, process)
-            link_kind, item = self.effect_check(wrong, process, info, effect)
-            self.cond_effect(process, info, effect)
-            self.cond_report(link_kind, info, item, wrong)
-            return
-        if kind == "cond_if":                              # If <condition> then <...>, otherwise bypass <Process>
-            subj = parts[0]
-            info = self.obj(subj) if subj.data == "obj" else self.subject(subj)
-            then = kids(t, "cond_then")[0]
-            words = toks(then)
-            refs = [c for c in kids(then) if self.is_ref(c)]
-            objs = kids(then, "obj")
-            item = None
-            if "handles" in words:
-                link_kind, process = "agent", self.ref(refs[-1])
-                agent = self.obj(objs[0])["name"] if objs else self.ref(refs[0])
-                if agent != info["name"]:
-                    wrong.append(f'the condition is on "{info["name"]}", but "{agent}" handles')
-                self.procedural("agent", process, info, "condition")
-            elif "changes" in words:
-                link_kind, process = "change", self.ref(refs[0])
-                item = [c for c in kids(then) if c.data.startswith("change")][0]
-                self.item_check(wrong, info, item)
-                self.change_item(process, item, "condition")
-            else:
-                process = self.ref(refs[0])
-                link_kind = "consumption" if "consumes" in words else "effect" if "affects" in words else "instrument"
-                if objs and self.obj(objs[0])["name"] != info["name"]:
-                    wrong.append(f'the condition is on "{info["name"]}", but "{self.obj(objs[0])["name"]}" is '
-                                 f'the object after "{"consumes" if "consumes" in words else "affects"}"')
-                self.procedural(link_kind, process, info, "condition")
-            bypass = self.ref([c for c in parts if self.is_ref(c)][-1])
-            if bypass != process:
-                wrong.append(f'"{process}" is the conditioned process, but "{bypass}" is bypassed')
-            self.cond_report(link_kind, info, item, wrong)
-            return
-        # cond_occurs
-        process = self.ref(parts[0])
-        subj = self.subject_node(t)
-        info = self.subject(subj)
-        effects = kids(t, "cond_effect")
-        self.skip_check(wrong, t, process)
-        if effects:
-            link_kind, item = self.effect_check(wrong, process, info, effects[0])
-            self.cond_effect(process, info, effects[0])
-            self.cond_report(link_kind, info, item, wrong)
-        else:
-            link = self.procedural("instrument", process, info, "condition")
-            if kids(subj, "opc_negation"):
-                self.g.add((link, RDF.type, OPM.NegationLink))
-            self.cond_report("instrument", info, None, wrong)
-
-    # A condition sentence names its object and its process twice, and the condition state is the input state of a
-    # change (9.5.3.1.1 to 9.5.3.4.2). The grammar cannot require the names to be equal; as in event sentences
-    # (same_object) the converter compares them and reports the entry of the sentence form.
-
-    def skip_check(self, wrong: list, t, process: str):
-        """"..., otherwise <Process> is skipped" / "bypass <Process>" names the conditioned process."""
-        for sk in kids(t, "skip"):
-            refs = [c for c in kids(sk) if self.is_ref(c)]
-            if refs and self.ref(refs[0]) != process:
-                wrong.append(f'"{process}" is the conditioned process, but "{self.ref(refs[0])}" is skipped')
-
-    def item_check(self, wrong: list, info: dict, item):
-        """"changes <Object> from <state> ...": the object and the input state are those of the condition."""
-        refs = [c for c in kids(item) if self.is_ref(c)]
-        name = self.ref(refs[0]) if refs else None
-        states = [" ".join(toks(c)) for c in kids(item, "state")]
-        start = states[0] if states and item.data in ("change_io", "change_in") else None
-        if name != info["name"]:
-            wrong.append(f'the condition is on "{info["name"]}", but "{name}" is the object after "changes"')
-        elif info["state"] and start and info["state"] != start:
-            wrong.append(f'the condition state "{info["state"]}" is not the input state "{start}"')
-
-    def effect_check(self, wrong: list, process: str, info: dict, effect) -> tuple:
-        """The part after "in which case": (kind of the link, change item or None)."""
-        words = toks(effect)
-        refs = [c for c in kids(effect) if self.is_ref(c)]
-        objs = kids(effect, "obj")
-        items = [c for c in kids(effect) if c.data.startswith("change") or c.data.startswith("opc_change")]
-        if "consumed" in words:                            # <Object> is consumed
-            if self.ref(refs[0]) != info["name"]:
-                wrong.append(f'the condition is on "{info["name"]}", but "{self.ref(refs[0])}" is consumed')
-            return "consumption", None
-        verb = next((w for w in words if w in ("consumes", "affects", "changes")), "")
-        if refs and self.ref(refs[0]) != process:          # not "the occurring process"
-            wrong.append(f'"{process}" is the conditioned process, but "{self.ref(refs[0])}" {verb} the object')
-        if items:
-            self.item_check(wrong, info, items[0])
-            return "change", items[0]
-        if objs and self.obj(objs[0])["name"] != info["name"]:
-            wrong.append(f'the condition is on "{info["name"]}", but "{self.obj(objs[0])["name"]}" is the object '
-                         f'after "{verb}"')
-        return ("consumption" if verb == "consumes" else "effect"), None
-
-    def cond_report(self, link_kind: str, info: dict, item, wrong: list, fan: bool = False):
-        if not wrong:
-            return
-        stated = bool(info.get("state"))
-        rule = {"consumption": "OPM-9-144" if stated else "OPM-9-132", "effect": "OPM-9-135",
-                "agent": "OPM-9-157" if stated else "OPM-9-138",
-                "instrument": "OPM-9-160" if stated else "OPM-9-141"}.get(link_kind)
-        if link_kind == "change":
-            rule = "OPM-9-151" if item.data == "change_in" else "OPM-9-154" if item.data in (
-                "change_out", "opc_change_to_state") else "OPM-9-147"
-        self.defect("OPM-12-019" if fan else rule, "; ".join(wrong))
-
-    @staticmethod
-    def subject_node(t):
-        """The condition subject; the OPCloud alternative "is at state" is aliased to its own node name."""
-        return next(c for c in kids(t) if c.data in ("cond_subject", "opc_cond_at_state"))
-
-    def subject(self, subj) -> dict:
-        if kids(subj, "opc_negation"):
-            return self.negated(kids(subj, "opc_negation")[0])
-        objs = kids(subj, "obj")
-        if objs:
-            return self.obj(objs[0])
-        refs = [c for c in kids(subj) if self.is_ref(c)]
-        states = kids(subj, "state")
-        return {"name": self.ref(refs[0]), "mult": None, "state": " ".join(toks(states[0])) if states else None}
-
-    def negated(self, neg) -> dict:
-        refs = [c for c in kids(neg) if self.is_ref(c)] or [c for o in kids(neg, "obj") for c in kids(o)
-                                                               if self.is_ref(c)]
-        states = kids(neg, "state")
-        return {"name": self.ref(refs[0]), "mult": None, "state": " ".join(toks(states[0])) if states else None}
-
-    def cond_effect(self, process: str, info: dict, effect):
-        words = toks(effect)
-        if "consumed" in words or "consumes" in words:
-            return self.procedural("consumption", process, info, "condition")
-        if "affects" in words:
-            return self.procedural("effect", process, info, "condition")
-        if "changes" in words:
-            item = [c for c in kids(effect) if c.data.startswith("change") or c.data.startswith("opc_change")][0]
-            return self.change_item(process, item, "condition")
-        return None
-
-    def condition_fan(self, kind: str, t):
-        """Condition link fans (12.5, 12.6, Tables 22, 23): one condition link per process of the fan."""
-        procs = self.refs(kids(t, "proc_alts")[0])
-        wrong = []
-        if kind == "cond_agent_fan":
-            info = self.obj(kids(t, "obj")[0])
-            cond = self.subject(self.subject_node(t))
-            if cond["name"] != info["name"]:
-                wrong.append(f'"{info["name"]}" handles, but the condition is on "{cond["name"]}"')
-            else:
-                info["state"] = info["state"] or cond["state"]
-            links = [self.procedural("agent", p, info, "condition") for p in procs]
-            self.fan("or" if kids(t, "any_of") else "xor", links, info["name"])
-            self.cond_report("agent", info, None, wrong, fan=True)
-            return
-        info = self.subject(self.subject_node(t))
-        if kind == "cond_requires_fan":
-            links = [self.procedural("instrument", p, info, "condition") for p in procs]
-        else:
-            effect = kids(t, "cond_effect")[0]
-            refs = [c for c in kids(effect) if self.is_ref(c)]
-            named = self.ref(refs[0]) if refs and "consumed" not in toks(effect) else None
-            link_kind, item = self.effect_check(wrong, named if named in procs else procs[0], info, effect)
-            links = [self.cond_effect(p, info, effect) for p in procs]
-            self.cond_report(link_kind, info, item, wrong, fan=True)
-        self.fan("or" if kids(t, "fan_head_or") else "xor", [l for l in links if l is not None], info["name"])
-
-    # ---------------------------------------------------------------- other sentences
-
-    def sentence_node(self, s: parser.Sentence):
-        node = M[f"s{s.line}_{s.column}"]
-        self.g.add((node, RDF.type, OPM.Sentence))
-        self.g.add((node, OPM.line, Literal(s.line)))
-        self.g.add((node, OPM.column, Literal(s.column)))
-        self.g.add((node, OPM.text, Literal(s.text)))
-        for d in sorted(s.dialect):
-            self.g.add((node, OPM.dialect, Literal(d)))
-        if self.opd is not None:
-            self.g.add((node, OPM.inOPD, self.opd))
-        return node
+            self.add(self.states[key], OPM.declared, True)
+        return self.states[key]
 
     def opd_node(self, label: str | None):
         if label is None:
             return None
         node = M["opd_" + slug(label)]
-        self.g.add((node, RDF.type, OPM.OPD))
-        self.g.add((node, OPM.label, Literal(label)))
+        self.add(node, RDF.type, OPM.OPD)
+        self.add(node, OPM.label, label)
         return node
 
-    def add(self, s: parser.Sentence):
-        self.opd = self.opd_node(s.opd)
-        self.sentence = self.sentence_node(s)
-        self.path = None
-        node = s.tree.children[0]
-        if node.data == "path_sentence":
-            self.path = str(node.children[0])
-            node = kids(node)[0]
-        self.start = getattr(node.meta, "start_pos", None)
-        self.dispatch(node)
+    def sentence_node(self, sentence: parser.Sentence):
+        node = M[f"s{sentence.line}_{sentence.column}"]
+        self.add(node, RDF.type, OPM.Sentence)
+        self.add(node, OPM.line, sentence.line)
+        self.add(node, OPM.column, sentence.column)
+        self.add(node, OPM.text, sentence.text)
+        for dialect in sentence.dialect:
+            self.add(node, OPM.dialect, dialect)
+        if self.opd is not None:
+            self.add(node, OPM.inOPD, self.opd)
+        return node
 
-    def dispatch(self, t):
-        d = t.data
-        if d in ("consumption", "result", "effect", "instrument"):
-            self.transforming(d, t)
-        elif d == "agent":
-            self.agent(t)
-        elif d == "fig_agent_procs":                       # Figure 47: one link per agent and process
-            for info in self.objs(kids(t, "obj_list")[0]):
-                for process in self.refs(t):
-                    self.procedural("agent", process, info)
-        elif d == "change":
-            self.change(t)
-        elif d.startswith("event_"):
-            self.event(d, t)
-        elif d.startswith("cond_") or d in ("ax_cond_there_is", "opc_cond_negation"):
-            self.condition(d, t)
-        elif d == "invocation":
-            self.invocation(t)
-        elif d == "exception":
-            self.exception(t)
-        elif d == "opc_duration":
-            self.duration(t)
-        elif d == "probabilistic":
-            self.probabilistic(t)
-        elif d == "generic_property":
-            self.generic(t)
-        elif d in ("state_enum", "state_enum_open", "single_state", "state_mark", "states_mark",
-                   "ax_combined_state", "opc_stateful", "state_sentence"):
-            self.states_sentence(d, t)
-        elif d == "aggregation":
-            self.aggregation(t)
-        elif d in ("exhibition", "state_characterization"):
-            self.exhibition(d, t)
-        elif d in ("attribute_value", "attribute_range", "attribute_range_clause"):
-            self.attribute(d, t)
-        elif d.startswith("gen_") or d.startswith("ax_gen"):
-            self.generalization(d, t)
-        elif d in ("instantiation", "ax_instances"):
-            self.instantiation(t)
-        elif d in ("tagged_null", "reciprocal_null", "opc_reciprocal_null", "reciprocal", "tagged_uni"):
-            self.tagged(d, t)
-        elif d in ("zoom", "ax_zoom_new_diagram"):
-            self.zoom(t)
-        elif d in ("unfold", "unfold_new_diagram"):
-            self.unfold(d, t)
-        elif d == "refinement":
-            self.refinement(t)
+    def defect(self, rule: str, detail: str) -> None:
+        """Vada znění věty (nahlásí ji validate.py)"""
+        node = self.new("d", OPM.Defect)
+        self.add(node, OPM.violates, rule)
+        self.add(node, OPM.sentence, self.sentence)
+        self.add(node, OPM.detail, detail)
 
-    def invocation(self, t):
-        head = kids(t)
-        if head[0].data in ("fan_head_or", "fan_head_xor"):
-            procs = self.refs(kids(t, "proc_alts")[0])
-            target = self.ref([c for c in head if self.is_ref(c)][-1])
-            links = [self.link("InvocationLink", source=self.thing(p, "process"),
-                               target=self.thing(target, "process")) for p in procs]
-            self.fan("or" if head[0].data == "fan_head_or" else "xor", links, target)
+    # vazby
+
+    def link(self, kind: str, **ends):
+        """Uzel vazby (ends = vlastnost -> uzel)"""
+        node = self.new("l", OPM[kind])
+        for parent in SUPER[kind]:
+            self.add(node, RDF.type, OPM[parent])
+        self.add(node, OPM.sentence, self.sentence)
+        if self.opd is not None:
+            self.add(node, OPM.inOPD, self.opd)
+        if self.path:
+            self.add(node, OPM.pathLabel, self.path)
+        for prop, value in ends.items():
+            self.add(node, OPM[prop], value)
+        return node
+
+    def structural(self, kind: str, source: str, target: str):
+        return self.link(kind, source=self.thing(source), target=self.thing(target))
+
+    def set_modifier(self, link, modifier: str | None) -> None:
+        """event nebo condition"""
+        if modifier:
+            self.add(link, OPM.modifier, modifier)
+            self.add(link, RDF.type, OPM.EventLink if modifier == "event" else OPM.ConditionLink)
+
+    def ranges(self, multiplicity: str) -> None:
+        """Rozsahy v počtu ("2 to 4") jako uzly s mezemi"""
+        for match in RANGE.finditer(multiplicity):
+            lower = trees.number(match.group(1))
+            upper = trees.number(match.group(2))
+            if lower is not None and upper is not None:
+                node = self.new("r", OPM.Range)
+                self.add(node, OPM["lower"], lower)     # OPM.lower je metoda str
+                self.add(node, OPM["upper"], upper)
+                self.add(node, OPM.text, match.group(0))
+                self.add(node, OPM.sentence, self.sentence)
+
+    def set_amount(self, link, end: End, prop=OPM.multiplicity) -> None:
+        """Počet a omezení na konci vazby"""
+        if end.multiplicity:
+            self.add(link, prop, end.multiplicity)
+            self.ranges(end.multiplicity)
+        if end.where:
+            self.add(link, OPM.constraint, end.where)
+
+    def procedural(self, kind: str, process: str, end: End, modifier: str | None = None):
+        """Vazba mezi procesem a objektem"""
+        link = self.link(LINK_OF[kind], process=self.thing(process, "process"))
+        self.add(link, OPM.object, self.thing(end.name, "object"))
+        self.set_amount(link, end)
+        if end.state:
+            self.add(link, OPM.state, self.state(end.name, end.state))
+        self.set_modifier(link, modifier)
+        return link
+
+    def fan(self, kind: str, links: list, shared_end: str) -> None:
+        """Vějíř vazeb se společným koncem"""
+        node = self.new("f", OPM.Fan)
+        self.add(node, OPM.fanKind, kind)
+        self.add(node, OPM.sentence, self.sentence)
+        self.add(node, OPM.convergentEnd, self.things[shared_end])
+        for link in links:
+            self.add(node, OPM.member, link)
+
+    # objekt ve větě
+
+    def end(self, tree: Tree) -> End:
+        """Objekt s počtem, stavem a omezením"""
+        end = End(None)
+        for child in trees.children(tree):
+            if child.data == "mult":
+                end.multiplicity = trees.all_words(child)
+            elif child.data == "state":
+                end.state = trees.phrase(child)
+            elif child.data == "opc_at_state":
+                end.state = trees.states(child)[0]
+            elif child.data == "where":
+                end.where = ", ".join(trees.all_words(part) for part in trees.children(child, "constraint"))
+            elif trees.is_name(child):
+                end.name = trees.name(child)
+
+        at_start = self.start is not None and trees.start_of(tree) == self.start
+        if at_start and end.state is None and end.multiplicity is None:
+            end.state, end.name = self.split_state(end.name)
+        if end.multiplicity is not None:
+            end.name = self.singular(end.name)
+        return end
+
+    def end_of(self, tree: Tree) -> End:
+        """První objekt pod uzlem"""
+        return self.end(trees.first(tree, "obj"))
+
+    def ends(self, tree: Tree, kind: str) -> list[End]:
+        """Objekty ze seznamu"""
+        return [self.end(child) for child in trees.children(trees.first(tree, kind), "obj")]
+
+    def split_state(self, name: str) -> tuple[str | None, str]:
+        """Stav na začátku věty má velké písmeno: "Ready Operator" -> (ready, Operator)
+
+        Jen když objekt ten stav opravdu má a celé jméno není jiná věc v modelu
+        """
+        if name in self.declared or name in self.named_elsewhere:
+            return None, name
+        words = name.split()
+        for length in range(1, len(words)):
+            state = " ".join(words[:length]).lower()
+            rest = " ".join(words[length:])
+            if state in self.declared.get(rest, ()):
+                return state, rest
+        return None, name
+
+    def singular(self, name: str) -> str:
+        """Jméno v množném čísle -> jednotné (jen když je v textu nebo v seznamu lidí)"""
+        for ending, replacement in PLURALS:
+            last_word = name.split(" ")[-1]
+            if last_word.endswith(ending) and len(last_word) > len(ending) + 1:
+                candidate = name[:-len(ending)] + replacement
+                if candidate in self.names or (self.humans is not None and candidate.lower() in self.humans):
+                    return candidate
+        return name
+
+    # čtení věty
+
+    def read(self, sentence: parser.Sentence) -> None:
+        self.opd = self.opd_node(sentence.opd)
+        self.sentence = self.sentence_node(sentence)
+        tree = parser.root(sentence.tree)
+        whole = sentence.tree.children[0]
+        self.path = str(whole.children[0]) if whole.data == "path_sentence" else None
+        self.start = trees.start_of(tree)
+
+        reader = READERS.get(tree.data)
+        for prefix, method in READERS_BY_PREFIX.items():
+            if reader is None and tree.data.startswith(prefix):
+                reader = method
+        if reader is not None:
+            getattr(self, reader)(tree)
+
+    # procedurální vazby
+
+    def transforming(self, tree: Tree) -> None:
+        """consumption, result, effect, instrument, agent"""
+        fan = trees.fan_kind(tree)
+        if trees.first(tree, "proc_alts"):      # víc procesů a jeden objekt
+            end = self.end_of(tree)
+            links = [self.procedural(tree.data, process, end) for process in trees.alternatives(tree)]
+            self.fan(fan, links, end.name)
+        elif fan:
+            process = trees.names(tree)[0]
+            links = [self.procedural(tree.data, process, end) for end in self.ends(tree, "obj_alts")]
+            self.fan(fan, links, process)
+        else:
+            process = trees.names(tree)[0]
+            for end in self.ends(tree, "obj_list"):
+                self.procedural(tree.data, process, end)
+
+    def agent_of_processes(self, tree: Tree) -> None:
+        """Jeden agent a víc procesů"""
+        for end in self.ends(tree, "obj_list"):
+            for process in trees.names(tree):
+                self.procedural("agent", process, end)
+
+    def change_item(self, process: str, tree: Tree, modifier: str | None = None):
+        """Změna stavu objektu"""
+        link = self.link("ChangeLink", process=self.thing(process, "process"))
+        self.set_modifier(link, modifier)
+        obj = trees.names(tree)[0]
+        self.add(link, OPM.object, self.thing(obj, "object"))
+
+        states = trees.states(tree)
+        start = []
+        end = []
+        if tree.data == "change_in_alts":       # from a or b to c
+            start = trees.all_states(trees.first(tree, "states_or"))
+            end = states[-1:]
+        elif tree.data in ("change_out", "opc_change_to_state", "opc_change_from_any"):
+            end = states[:1]
+        elif tree.data in ("change_io", "change_in", "opc_change_any"):
+            start = states[:1]
+        for target in trees.children(tree, "to_state") + trees.children(tree, "to_alts"):
+            end = end + trees.all_states(target)
+        for state in start:
+            self.add(link, OPM.fromState, self.state(obj, state))
+        for state in end:
+            self.add(link, OPM.toState, self.state(obj, state))
+        return link
+
+    def change(self, tree: Tree) -> None:
+        process = trees.names(tree)[0]
+        links = [self.change_item(process, item) for item in change_items(tree)]
+        fan = trees.fan_kind(tree)
+        if fan:
+            self.fan(fan, links, process)
+
+    def invocation(self, tree: Tree) -> None:
+        def invoke(source: str, target: str):
+            return self.link("InvocationLink", source=self.thing(source, "process"),
+                             target=self.thing(target, "process"))
+
+        fan = trees.fan_kind(tree)
+        if trees.first(tree, "fan_head_or", "fan_head_xor"):
+            target = trees.names(tree)[-1]
+            self.fan(fan, [invoke(source, target) for source in trees.alternatives(tree)], target)
             return
-        source = self.ref(head[0])
-        if not kids(t, "proc_list") and not kids(t, "proc_alts"):                  # invokes itself
-            self.link("InvocationLink", source=self.thing(source, "process"), target=self.thing(source, "process"))
+        source = trees.names(tree)[0]
+        listed = trees.first(tree, "proc_list") or trees.first(tree, "proc_alts")
+        if listed is None:
+            invoke(source, source)      # invokes itself
             return
-        targets = self.refs((kids(t, "proc_list") or kids(t, "proc_alts"))[0])
-        if source in targets and not kids(t, "any_of") and not kids(t, "one_of"):
+        targets = trees.names(listed)
+        if source in targets and not fan:
             self.defect("OPM-9-129", f'"{source}" is named again instead of "itself"')
-        links = [self.link("InvocationLink", source=self.thing(source, "process"), target=self.thing(x, "process"))
-                 for x in targets]
-        if kids(t, "any_of") or kids(t, "one_of"):
-            self.fan("or" if kids(t, "any_of") else "xor", links, source)
+        links = [invoke(source, target) for target in targets]
+        if fan:
+            self.fan(fan, links, source)
 
-    def exception(self, t):
-        inner = kids(t, "opc_exception")[0] if kids(t, "opc_exception") else t
-        words = toks(inner)
-        refs = [c for c in kids(inner) if self.is_ref(c)]
-        handler, source = self.ref(refs[0]), self.ref(refs[1])
-        dur = " ".join(toks(kids(inner, "duration")[0]))
-        link = self.link("ExceptionLink", source=self.thing(source, "process"), target=self.thing(handler, "process"))
-        self.g.add((link, OPM.exceptionKind, Literal("undertime" if "short" in words else "overtime")))
-        self.g.add((link, OPM.duration, Literal(dur)))
+    def exception(self, tree: Tree) -> None:
+        tree = trees.first(tree, "opc_exception") or tree
+        handler, source = trees.names(tree)[:2]
+        link = self.link("ExceptionLink", source=self.thing(source, "process"),
+                         target=self.thing(handler, "process"))
+        self.add(link, OPM.exceptionKind, "undertime" if "short" in trees.tokens(tree) else "overtime")
+        self.add(link, OPM.duration, trees.phrase(trees.first(tree, "duration")))
 
-    def duration(self, t):
-        words = toks(t)
-        process = self.ref([c for c in kids(t) if self.is_ref(c)][0])
-        durs = [" ".join(toks(c)) for c in kids(t, "duration")]
-        node = self.thing(process, "process")
-        self.g.add((node, OPM.durationSentence, self.sentence))
-        if "minimal" in words and "maximal" in words and len(durs) == 2:
-            self.g.add((node, OPM.minDuration, Literal(durs[0])))
-            self.g.add((node, OPM.maxDuration, Literal(durs[1])))
-        elif "minimal" in words:
-            self.g.add((node, OPM.minDuration, Literal(durs[0])))
+    def duration(self, tree: Tree) -> None:
+        """Nejkratší a nejdelší trvání procesu (OPCloud)"""
+        words = trees.tokens(tree)
+        durations = [trees.phrase(child) for child in trees.children(tree, "duration")]
+        process = self.thing(trees.names(tree)[0], "process")
+        self.add(process, OPM.durationSentence, self.sentence)
+        if "minimal" in words:
+            self.add(process, OPM.minDuration, durations[0])
+            if "maximal" in words and len(durations) == 2:
+                self.add(process, OPM.maxDuration, durations[1])
         elif "maximal" in words:
-            self.g.add((node, OPM.maxDuration, Literal(durs[0])))
+            self.add(process, OPM.maxDuration, durations[0])
 
-    def probabilistic(self, t):
-        items = [c for c in kids(t) if c.data in ("prob_item", "prob_bare")]   # a bare member has no probability
+    def probabilistic(self, tree: Tree) -> None:
+        """Vějíř s pravděpodobností (člen bez ní nemá "with probability")"""
         links = []
+        members = trees.children(tree)
+        items = [child for child in members if child.data in ("prob_item", "prob_bare")]
         if items:
-            process = self.ref(kids(t)[0])
-            for it in items:
-                link = self.procedural("result", process, self.obj(kids(it, "obj")[0]))
-                if it.data == "prob_item":
-                    self.g.add((link, OPM.probability, Literal(str(it.children[-1]))))
-                links.append(link)
-            self.fan("probabilistic", links, process)
+            shared_end = trees.names(tree)[0]
+            for item in items:
+                links.append(self.procedural("result", shared_end, self.end_of(item)))
+        else:
+            items = [child for child in members if child.data in ("prob_proc", "prob_proc_bare")]
+            end = self.end_of(tree)
+            shared_end = end.name
+            kind = "consumption"
+            for word in trees.tokens(tree):
+                if word in ("consumes", "yields", "affects"):
+                    kind = VERB_LINK[word]
+                    break
+            for item in items:
+                links.append(self.procedural(kind, trees.names(item)[0], end))
+        for item, link in zip(items, links):
+            if item.data in ("prob_item", "prob_proc"):
+                self.add(link, OPM.probability, str(item.children[-1]))
+        self.fan("probabilistic", links, shared_end)
+
+    # událost: "Object initiates Process, which consumes Object."
+
+    def event(self, tree: Tree) -> None:
+        initiator = self.end_of(tree)
+        if tree.data == "event_fan":
+            self.event_fan(tree, initiator)
+        elif tree.data == "event_agent_fan":
+            links = [self.procedural("agent", process, initiator, "event") for process in trees.alternatives(tree)]
+            self.fan(trees.fan_kind(tree), links, initiator.name)
+        elif tree.data == "event_agent":
+            self.procedural("agent", trees.names(tree)[0], initiator, "event")
+        else:
+            process = trees.names(tree)[0]
+            self.check_event_object(tree, initiator)
+            if tree.data in EVENT_LINK:
+                self.procedural(EVENT_LINK[tree.data], process, initiator, "event")
+            else:
+                self.change_item(process, change_items(tree)[0], "event")
+
+    def event_fan(self, tree: Tree, initiator: End) -> None:
+        tail = trees.first(tree, "event_tail")
+        if trees.first(tail, "obj"):
+            again = self.end_of(tail).name
+            if again != initiator.name:
+                self.defect(FAN_RULE, f'"{initiator.name}" initiates, but "{again}" is the object after "which"')
+        kind = VERB_LINK[trees.tokens(tail)[0]]
+        links = [self.procedural(kind, process, initiator, "event") for process in trees.alternatives(tree)]
+        self.fan(trees.fan_kind(tree), links, initiator.name)
+
+    def check_event_object(self, tree: Tree, initiator: End) -> None:
+        """Objekt je ve větě dvakrát a musí to být ten samý"""
+        kind = tree.data
+        second = trees.children(tree)[2:]
+        if not second:
             return
-        procs = [c for c in kids(t) if c.data in ("prob_proc", "prob_proc_bare")]
-        info = self.obj(kids(t, "obj")[0])
-        verb = {"consumes": "consumption", "yields": "result", "affects": "effect"}.get(
-            next((w for w in toks(t) if w in ("consumes", "yields", "affects")), "consumes"), "consumption")
-        for pp in procs:
-            link = self.procedural(verb, self.ref(kids(pp)[0]), info)
-            if pp.data == "prob_proc":
-                self.g.add((link, OPM.probability, Literal(str(pp.children[-1]))))
-            links.append(link)
-        self.fan("probabilistic", links, info["name"])
+        item = second[0]
+        if item.data == "obj":
+            other = self.end(item)
+            name, state = other.name, other.state
+        else:
+            name = trees.first_or_none(trees.names(item))
+            state = None
+            if item.data in ("change_io", "change_in", "change_in_alts"):
+                state = trees.first_or_none(trees.states(item))
 
-    def generic(self, t):
-        name = self.ref(kids(t)[0])
+        if name != initiator.name:
+            rule = EVENT_RULE[kind]
+            if kind == "event_consumption" and initiator.state:
+                rule = "OPM-9-106"
+            self.defect(rule, f'"{initiator.name}" initiates, but "{name}" is the object after "which"')
+        elif kind == "event_instrument" and initiator.state != state:
+            self.defect("OPM-9-121", f'the initiating state "{initiator.state or "-"}" differs from the required '
+                                     f'state "{state or "-"}"')
+        elif kind == "event_change" and initiator.state and state and initiator.state != state:
+            rule = "OPM-9-109" if item.data == "change_io" else "OPM-9-112"
+            self.defect(rule, f'the initiating state "{initiator.state}" is not the input state "{state}"')
+
+    # podmínka: "Process occurs if Object exists, in which case ..., otherwise Process is skipped."
+    # objekt i proces jsou ve větě dvakrát, rozdíly se sbírají do problems
+
+    def condition(self, tree: Tree) -> None:
+        getattr(self, CONDITION_READERS[tree.data])(tree)
+
+    def condition_subject(self, tree: Tree) -> End:
+        """Objekt (a stav), na kterém podmínka je"""
+        subject = trees.first(tree, "cond_subject", "opc_cond_at_state")
+        return self.subject(subject)
+
+    def subject(self, subject: Tree) -> End:
+        negation = trees.first(subject, "opc_negation")
+        if negation:
+            return self.negated(negation)
+        if trees.first(subject, "obj"):
+            return self.end_of(subject)
+        return End(trees.names(subject)[0], trees.first_or_none(trees.states(subject)))
+
+    def mark_negation(self, link, subject: Tree) -> None:
+        """Podmínka platí, když objekt neexistuje nebo není ve stavu"""
+        if trees.first(subject, "opc_negation"):
+            self.add(link, RDF.type, OPM.NegationLink)
+
+    def negated(self, negation: Tree) -> End:
+        """does not exist, is not at state"""
+        names = trees.names(negation)
+        for obj in trees.children(negation, "obj"):
+            names += trees.names(obj)
+        return End(names[0], trees.first_or_none(trees.states(negation)))
+
+    def check_skipped(self, problems: list, tree: Tree, process: str) -> None:
+        """otherwise Process is skipped"""
+        for skip in trees.children(tree, "skip"):
+            names = trees.names(skip)
+            if names and names[0] != process:
+                problems.append(f'"{process}" is the conditioned process, but "{names[0]}" is skipped')
+
+    def check_changed(self, problems: list, subject: End, item: Tree) -> None:
+        """changes Object from state"""
+        name = trees.first_or_none(trees.names(item))
+        start = None
+        if item.data in ("change_io", "change_in"):
+            start = trees.first_or_none(trees.states(item))
+        if name != subject.name:
+            problems.append(f'the condition is on "{subject.name}", but "{name}" is the object after "changes"')
+        elif subject.state and start and subject.state != start:
+            problems.append(f'the condition state "{subject.state}" is not the input state "{start}"')
+
+    def check_effect(self, problems: list, process: str, subject: End, effect: Tree) -> tuple:
+        """Část za "in which case": (druh vazby, změna nebo None)"""
+        words = trees.tokens(effect)
+        names = trees.names(effect)
+        if "consumed" in words:     # Object is consumed
+            if names[0] != subject.name:
+                problems.append(f'the condition is on "{subject.name}", but "{names[0]}" is consumed')
+            return "consumption", None
+
+        verb = ""
+        for word in words:
+            if word in ("consumes", "affects", "changes"):
+                verb = word
+                break
+        if names and names[0] != process:       # nebo "the occurring process"
+            problems.append(f'"{process}" is the conditioned process, but "{names[0]}" {verb} the object')
+        items = change_items(effect)
+        if items:
+            self.check_changed(problems, subject, items[0])
+            return "change", items[0]
+        if trees.first(effect, "obj"):
+            obj = self.end_of(effect).name
+            if obj != subject.name:
+                problems.append(f'the condition is on "{subject.name}", but "{obj}" is the object after "{verb}"')
+        return ("consumption" if verb == "consumes" else "effect"), None
+
+    def report_condition(self, problems: list, kind: str, state: str | None = None, item: Tree | None = None,
+                         fan: bool = False) -> None:
+        if not problems:
+            return
+        if fan:
+            rule = FAN_RULE
+        elif kind == "change":
+            rule = "OPM-9-147"
+            if item.data == "change_in":
+                rule = "OPM-9-151"
+            elif item.data in ("change_out", "opc_change_to_state", "opc_change_from_any"):
+                rule = "OPM-9-154"
+        else:
+            without_state, with_state = CONDITION_RULE[kind]
+            rule = with_state if state else without_state
+        self.defect(rule, "; ".join(problems))
+
+    def conditioned(self, process: str, subject: End, effect: Tree):
+        """Vazba z části za "in which case" """
+        words = trees.tokens(effect)
+        if "consumed" in words or "consumes" in words:
+            return self.procedural("consumption", process, subject, "condition")
+        if "affects" in words:
+            return self.procedural("effect", process, subject, "condition")
+        if "changes" in words:
+            return self.change_item(process, change_items(effect)[0], "condition")
+        return None
+
+    def condition_agent(self, tree: Tree) -> None:
+        """Agent handles Process if Agent is state, else Process is skipped."""
+        problems = []
+        agent = self.end_of(tree)
+        process = trees.names(tree)[0]
+        subject = self.condition_subject(tree)
+        if subject.name != agent.name:
+            problems.append(f'"{agent.name}" handles, but the condition is on "{subject.name}"')
+        elif agent.state and subject.state and agent.state != subject.state:
+            problems.append(f'the agent state "{agent.state}" is not the condition state "{subject.state}"')
+        else:
+            agent.state = agent.state or subject.state
+        self.check_skipped(problems, tree, process)
+        link = self.procedural("agent", process, agent, "condition")
+        self.mark_negation(link, trees.first(tree, "cond_subject"))
+        self.report_condition(problems, "agent", agent.state or subject.state)
+
+    def condition_requires(self, tree: Tree) -> None:
+        """Process requires that Object is state, otherwise Process is skipped."""
+        problems = []
+        process = trees.names(tree)[0]
+        subject = self.condition_subject(tree)
+        self.check_skipped(problems, tree, process)
+        link = self.procedural("instrument", process, subject, "condition")
+        self.mark_negation(link, trees.first(tree, "cond_subject"))
+        self.report_condition(problems, "instrument", subject.state)
+
+    def condition_negation(self, tree: Tree) -> None:
+        """Process occurs if Object does not exist. (OPCloud)"""
+        subject = self.negated(trees.first(tree, "opc_negation"))
+        link = self.procedural("instrument", trees.names(tree)[0], subject, "condition")
+        self.add(link, RDF.type, OPM.NegationLink)
+
+    def condition_there_is(self, tree: Tree) -> None:
+        """Process occurs if there is state Object, in which case ... (jen Annex A)"""
+        problems = []
+        process, obj = trees.names(tree)[:2]
+        subject = End(obj, trees.states(tree)[0])
+        effect = trees.first(tree, "cond_effect")
+        self.check_skipped(problems, tree, process)
+        kind, item = self.check_effect(problems, process, subject, effect)
+        self.conditioned(process, subject, effect)
+        self.report_condition(problems, kind, subject.state, item)
+
+    def condition_occurs(self, tree: Tree) -> None:
+        """Process occurs if Object is state, in which case ..., otherwise Process is skipped."""
+        problems = []
+        process = trees.names(tree)[0]
+        subject = self.condition_subject(tree)
+        effect = trees.first(tree, "cond_effect")
+        self.check_skipped(problems, tree, process)
+        if effect:
+            kind, item = self.check_effect(problems, process, subject, effect)
+            self.conditioned(process, subject, effect)
+            self.report_condition(problems, kind, subject.state, item)
+            return
+        link = self.procedural("instrument", process, subject, "condition")
+        self.mark_negation(link, trees.first(tree, "cond_subject", "opc_cond_at_state"))
+        self.report_condition(problems, "instrument", subject.state)
+
+    def condition_if(self, tree: Tree) -> None:
+        """If Object exists then ..., otherwise bypass Process."""
+        problems = []
+        subject_tree = trees.children(tree)[0]
+        subject = self.end(subject_tree) if subject_tree.data == "obj" else self.subject(subject_tree)
+        then = trees.first(tree, "cond_then")
+        words = trees.tokens(then)
+        names = trees.names(then)
+        obj = self.end_of(then).name if trees.first(then, "obj") else None
+        item = None
+        if "handles" in words:
+            kind = "agent"
+            process = names[-1]
+            agent = obj or names[0]
+            if agent != subject.name:
+                problems.append(f'the condition is on "{subject.name}", but "{agent}" handles')
+            link = self.procedural("agent", process, subject, "condition")
+        elif "changes" in words:
+            kind = "change"
+            process = names[0]
+            item = change_items(then)[0]
+            self.check_changed(problems, subject, item)
+            link = self.change_item(process, item, "condition")
+        else:
+            process = names[0]
+            kind = "instrument"
+            if "consumes" in words:
+                kind = "consumption"
+            elif "affects" in words:
+                kind = "effect"
+            if obj and obj != subject.name:
+                verb = "consumes" if "consumes" in words else "affects"
+                problems.append(f'the condition is on "{subject.name}", but "{obj}" is the object after "{verb}"')
+            link = self.procedural(kind, process, subject, "condition")
+        if subject_tree.data != "obj":
+            self.mark_negation(link, subject_tree)
+        bypassed = trees.names(tree)[-1]
+        if bypassed != process:
+            problems.append(f'"{process}" is the conditioned process, but "{bypassed}" is bypassed')
+        self.report_condition(problems, kind, subject.state, item)
+
+    def condition_agent_fan(self, tree: Tree) -> None:
+        problems = []
+        agent = self.end_of(tree)
+        subject = self.condition_subject(tree)
+        if subject.name != agent.name:
+            problems.append(f'"{agent.name}" handles, but the condition is on "{subject.name}"')
+        else:
+            agent.state = agent.state or subject.state
+        links = [self.procedural("agent", process, agent, "condition") for process in trees.alternatives(tree)]
+        self.fan(trees.fan_kind(tree), links, agent.name)
+        self.report_condition(problems, "agent", fan=True)
+
+    def condition_requires_fan(self, tree: Tree) -> None:
+        subject = self.condition_subject(tree)
+        links = []
+        for process in trees.alternatives(tree):
+            links.append(self.procedural("instrument", process, subject, "condition"))
+        self.fan(trees.fan_kind(tree), links, subject.name)
+
+    def condition_fan(self, tree: Tree) -> None:
+        problems = []
+        subject = self.condition_subject(tree)
+        effect = trees.first(tree, "cond_effect")
+        processes = trees.alternatives(tree)
+        process = processes[0]
+        if "consumed" not in trees.tokens(effect) and trees.names(effect):
+            if trees.names(effect)[0] in processes:
+                process = trees.names(effect)[0]
+        kind, item = self.check_effect(problems, process, subject, effect)
+        links = []
+        for process in processes:
+            link = self.conditioned(process, subject, effect)
+            if link is not None:
+                links.append(link)
+        self.report_condition(problems, kind, subject.state, item, fan=True)
+        self.fan(trees.fan_kind(tree), links, subject.name)
+
+    # vlastnosti a stavy
+
+    def properties(self, tree: Tree) -> None:
+        """essence, affiliation a druh věci"""
+        name = trees.names(tree)[0]
         node = self.thing(name)
-        self.g.add((node, OPM.propertySentence, self.sentence))
-        for p in kids(t, "prop"):
-            v = toks(p)[0].lower()
-            prop = "essence" if v in ("physical", "informatical") else "affiliation" \
-                if v in ("systemic", "environmental") else "perseverance"
-            if prop != "perseverance":
-                self.g.add((node, OPM[prop + "Stated"], Literal(v)))
-                self.stated[name][prop] = v
-        for k in kids(t, "kind"):                  # "X is ... process": a use of X as a process (7.3, 8.1.2)
-            word = toks(k)[0].lower() if toks(k) else ""
-            if word in ("object", "process"):
-                self.thing(name, word)
-                self.g.add((node, OPM.declaredKind, Literal(word)))
+        self.add(node, OPM.propertySentence, self.sentence)
+        for child in trees.children(tree, "prop"):
+            value = trees.tokens(child)[0].lower()
+            if value in ("physical", "informatical"):
+                self.add(node, OPM.essenceStated, value)
+                self.stated[name]["essence"] = value
+            elif value in ("systemic", "environmental"):
+                self.add(node, OPM.affiliationStated, value)
+                self.stated[name]["affiliation"] = value
+        for child in trees.children(tree, "kind"):      # X is a ... process
+            kind = trees.phrase(child).lower().split(" ")[0]
+            if kind in ("object", "process"):
+                self.thing(name, kind)
+                self.add(node, OPM.declaredKind, kind)
 
-    def states_sentence(self, d, t):
-        if d == "state_sentence" and kids(t, "opc_state_mark"):     # OPCloud "State s is initial."
-            t, d = kids(t, "opc_state_mark")[0], "opc_state_mark"
-        refs = [c for c in kids(t) if self.is_ref(c)]
-        owner = self.ref(refs[0]) if refs else None
-        words = toks(t)
-        if d in ("state_enum", "state_enum_open"):
-            for s in self.states_of(t):
-                self.state(owner, s, declared=True)
-            if d == "state_enum_open":
-                self.g.add((self.thing(owner, "object"), OPM.statesSuppressed, Literal(True)))
-        elif d == "single_state":
-            self.state(owner, self.states_of(t)[0], declared=True)
-        elif d in ("state_mark", "states_mark", "opc_state_mark"):
-            marks = [" ".join(toks(m)) for m in t.iter_subtrees() if m.data == "marks"]
-            marks = " ".join(marks).split() or [w for w in words if w in ("initial", "final", "default")]
-            if owner is None:                          # OPCloud "State s is initial." -> object of the last enum
-                owner = self.last_owner
-            if owner is None:                          # no object to attach the state to
-                self.defect("OPC-003", "no state sentence of an object stands before it, so the state has no "
-                                       "object")
-                return
-            for s in self.states_of(t):
-                node = self.state(owner, s)
-                for mk in marks:
-                    if mk in ("initial", "final", "default"):
-                        self.g.add((node, OPM["is" + mk.capitalize()], Literal(True)))
-                        self.g.add((node, OPM.markSentence, self.sentence))
-        elif d == "ax_combined_state":
-            sts = self.states_of(t)
-            for st, mark in ((sts[0], OPM.isInitial), (sts[-1], OPM.isFinal)):
-                self.g.add((self.state(owner, st, True), mark, Literal(True)))
-                self.g.add((self.state(owner, st), OPM.markSentence, self.sentence))
-        elif d == "opc_stateful":
+    def states_sentence(self, tree: Tree) -> None:
+        tree = trees.first(tree, "opc_state_mark") or tree
+        owner = trees.first_or_none(trees.names(tree))
+        if tree.data in ("state_enum", "state_enum_open"):
+            for state in trees.all_states(tree):
+                self.state(owner, state, declared=True)
+            if tree.data == "state_enum_open":      # or other states
+                self.add(self.thing(owner, "object"), OPM.statesSuppressed, True)
+        elif tree.data == "single_state":
+            self.state(owner, trees.all_states(tree)[0], declared=True)
+        elif tree.data == "ax_combined_state":      # is initially a and finally b
+            states = trees.all_states(tree)
+            self.mark_state(owner, states[0], ["initial"], declared=True)
+            self.mark_state(owner, states[-1], ["final"], declared=True)
+        elif tree.data == "opc_stateful":
             self.thing(owner, "object")
+        elif tree.data in ("state_mark", "states_mark", "opc_state_mark"):
+            owner = owner or self.last_owner        # "State s is initial." objekt neříká
+            if owner is None:
+                self.defect("OPC-003", "no state sentence of an object stands before it, so the state has no object")
+                return
+            marks = []
+            for node in tree.iter_subtrees():
+                if node.data == "marks":
+                    marks += trees.phrase(node).split()
+            for state in trees.all_states(tree):
+                self.mark_state(owner, state, marks or trees.tokens(tree))
         if owner:
             self.last_owner = owner
 
-    last_owner = None
+    def mark_state(self, owner: str, state: str, marks: list[str], declared: bool = False) -> None:
+        """initial, final, default"""
+        node = self.state(owner, state, declared)
+        for mark in marks:
+            if mark in STATE_MARKS:
+                self.add(node, STATE_MARKS[mark], True)
+                self.add(node, OPM.markSentence, self.sentence)
 
-    def aggregation(self, t):
-        whole = self.ref(kids(t)[0])
-        plist = kids(t, "part_list")[0]
-        for info in self.objs(plist):
-            link = self.link("AggregationLink", source=self.thing(whole), target=self.thing(info["name"]))
-            if info["mult"]:
-                self.g.add((link, OPM.multiplicity, Literal(info["mult"])))
-                self.ranges(info["mult"])
-            if info["where"]:
-                self.g.add((link, OPM.constraint, Literal(info["where"])))
-        words = toks(plist)
-        if "other" in words:
-            self.g.add((self.thing(whole), OPM.incomplete, Literal(True)))
-
-    def exhibition(self, d, t):
-        exhibitor = self.ref(kids(t)[0])
-        if d == "state_characterization":
-            value = " ".join(toks(kids(t, "state")[0]))
-            attr = self.ref([c for c in kids(t) if self.is_ref(c)][1]) + " of " + exhibitor
-            link = self.link("ExhibitionLink", source=self.thing(exhibitor), target=self.thing(attr, "object"))
-            self.g.add((link, OPM.targetState, self.state(attr, value)))
-            self.g.add((self.thing(attr), OPM.value, Literal(value)))      # fixes the value, as "Attr of X is v"
-            return
-        for n, fl in enumerate(kids(t, "feat_list")):
-            for info in self.objs(fl):
-                own = info["name"].removesuffix(" of " + exhibitor)     # "exhibits Capacity of Kettle" (N-063)
-                feature = own + " of " + exhibitor
-                link = self.link("ExhibitionLink", source=self.thing(exhibitor), target=self.thing(feature))
-                self.g.add((link, OPM.featureList, Literal(n + 1)))
-            if "other" in toks(fl) or kids(fl, "partial_feature"):
-                self.g.add((self.thing(exhibitor), OPM.incomplete, Literal(True)))
-
-    def attribute(self, d, t):
-        feat = self.ref(kids(t)[0])
-        node = self.thing(feat, "object")
-        values = [" ".join(str(x) for x in v.scan_values(lambda x: isinstance(x, Token))) for v in kids(t, "value")]
-        if d == "attribute_value":
-            self.g.add((node, OPM.value, Literal(values[0])))
-            self.state(feat, values[0])
-            self.values.append((feat, values[0], self.sentence))      # declared or checked in finish()
+    def attribute(self, tree: Tree) -> None:
+        """Hodnota nebo rozsah atributu"""
+        attribute = trees.names(tree)[0]
+        node = self.thing(attribute, "object")
+        values = [trees.all_words(child) for child in trees.children(tree, "value")]
+        if tree.data == "attribute_value":
+            self.add(node, OPM.value, values[0])
+            self.state(attribute, values[0])
+            self.values.append((attribute, values[0], self.sentence))
         else:
-            self.g.add((node, OPM.rangeMin, Literal(values[0])))
-            self.g.add((node, OPM.rangeMax, Literal(values[-1])))
+            self.add(node, OPM.rangeMin, values[0])
+            self.add(node, OPM.rangeMax, values[-1])
 
-    def generalization(self, d, t):
-        if d in ("gen_many",):
-            general = self.singular(self.ref(kids(t)[-1]))
-            specials = self.refs(kids(t, "proc_list")[0])
-        elif d in ("gen_single", "gen_single_process"):
-            r = [c for c in kids(t) if self.is_ref(c)]
-            specials, general = [self.ref(r[0])], self.ref(r[-1])
+    # strukturní vazby
+
+    def aggregation(self, tree: Tree) -> None:
+        whole = trees.names(tree)[0]
+        for part in self.ends(tree, "part_list"):
+            link = self.structural("AggregationLink", whole, part.name)
+            self.set_amount(link, part)
+        if "other" in trees.tokens(trees.first(tree, "part_list")):     # and other parts
+            self.add(self.thing(whole), OPM.incomplete, True)
+
+    def exhibition(self, tree: Tree) -> None:
+        exhibitor = trees.names(tree)[0]
+        for number, features in enumerate(trees.children(tree, "feat_list"), start=1):
+            for child in trees.children(features, "obj"):
+                own_name = self.end(child).name.removesuffix(f" of {exhibitor}")
+                link = self.structural("ExhibitionLink", exhibitor, f"{own_name} of {exhibitor}")
+                self.add(link, OPM.featureList, number)
+            if "other" in trees.tokens(features) or trees.first(features, "partial_feature"):
+                self.add(self.thing(exhibitor), OPM.incomplete, True)
+
+    def state_characterization(self, tree: Tree) -> None:
+        """X exhibits value Attribute."""
+        exhibitor, feature = trees.names(tree)[:2]
+        attribute = f"{feature} of {exhibitor}"
+        value = trees.states(tree)[0]
+        link = self.link("ExhibitionLink", source=self.thing(exhibitor), target=self.thing(attribute, "object"))
+        self.add(link, OPM.targetState, self.state(attribute, value))
+        self.add(self.thing(attribute), OPM.value, value)
+
+    def generalization(self, tree: Tree) -> None:
+        listed = trees.names(tree)
+        if tree.data == "gen_many":     # A and B are Cs
+            general = self.singular(listed[-1])
+            specials = trees.names(trees.first(tree, "proc_list"))
+        elif tree.data == "gen_partial":        # A, B, and other specializations are Cs
+            general = self.singular(listed[-1])
+            specials = listed[:-1]
+            self.add(self.thing(general), OPM.incomplete, True)
+        elif tree.data == "ax_gen_xor":     # C can be either A or B
+            general, *specials = listed
+        elif tree.data == "ax_gen_xor_list":        # C can be one of A, B or C
+            general = listed[0]
+            specials = trees.alternatives(tree)
         else:
-            r = [self.ref(c) for c in kids(t) if self.is_ref(c)]
-            general, specials = r[-1], r[:-1]
-            if d == "gen_partial":
-                general = self.singular(general)
-                self.g.add((self.thing(general), OPM.incomplete, Literal(True)))
-        for sp in specials:
-            self.link("GeneralizationLink", source=self.thing(general), target=self.thing(sp))
+            general = listed[-1]
+            specials = listed[:-1]
+        for special in specials:
+            self.structural("GeneralizationLink", general, special)
 
-    def instantiation(self, t):
-        r = [c for c in kids(t) if self.is_ref(c)]
-        cls = self.ref(r[-1])
-        instances = [self.ref(r[0])] if len(r) == 2 else self.refs(kids(t, "proc_list")[0])
-        for i in instances:
-            self.link("ClassificationLink", source=self.thing(cls), target=self.thing(i))
+    def instantiation(self, tree: Tree) -> None:
+        listed = trees.names(tree)
+        instances = listed[:1]
+        if len(listed) != 2:
+            instances = trees.names(trees.first(tree, "proc_list"))
+        for instance in instances:
+            self.structural("ClassificationLink", listed[-1], instance)
 
-    def tagged(self, d, t):
-        o = [self.obj(c) for c in kids(t, "obj")]
-        tag = {"tagged_null": "relates to", "reciprocal_null": "related", "opc_reciprocal_null": "equivalent"}.get(d)
-        if tag is None:
-            tag = " ".join(str(c) for c in t.children if isinstance(c, Token))
-        link = self.link("TaggedLink", source=self.thing(o[0]["name"]), target=self.thing(o[1]["name"]))
-        self.g.add((link, OPM.tag, Literal(tag)))
-        if d in ("reciprocal_null", "opc_reciprocal_null", "reciprocal"):
-            self.g.add((link, OPM.reciprocal, Literal(True)))
-        for end, info in (("source", o[0]), ("target", o[1])):
-            if info["state"]:
-                self.g.add((link, OPM[end + "State"], self.state(info["name"], info["state"])))
-            if info["mult"]:
-                self.g.add((link, OPM[end + "Multiplicity"], Literal(info["mult"])))
-                self.ranges(info["mult"])
-            if info["where"]:
-                self.g.add((link, OPM.constraint, Literal(info["where"])))
+    def tagged(self, tree: Tree) -> None:
+        source, target = [self.end(child) for child in trees.children(tree, "obj")]
+        link = self.structural("TaggedLink", source.name, target.name)
+        self.add(link, OPM.tag, DEFAULT_TAG.get(tree.data) or trees.phrase(tree))
+        if tree.data in RECIPROCAL:
+            self.add(link, OPM.reciprocal, True)
+        for end, state_prop, amount_prop in ((source, OPM.sourceState, OPM.sourceMultiplicity),
+                                             (target, OPM.targetState, OPM.targetMultiplicity)):
+            if end.state:
+                self.add(link, state_prop, self.state(end.name, end.state))
+            self.set_amount(link, end, amount_prop)
 
-    def zoom(self, t):
-        inner = kids(t, "opc_zoom")[0] if kids(t, "opc_zoom") else t
-        refs = [c for c in kids(inner) if self.is_ref(c)]
-        process = self.ref(refs[0])
-        opds = [str(c) for c in inner.children if isinstance(c, Token) and re.fullmatch(r"SD\d*(?:\.\d+)*", str(c))]
-        steps = [[self.ref(r) for r in kids(item) if self.is_ref(r)] for item in kids(kids(inner, "seq_list")[0])]
-        interim = [i["name"] for ol in kids(inner, "obj_list") for i in self.objs(ol)]
-        node = self.new("z")
-        self.g.add((node, RDF.type, OPM.InZoom))
-        self.g.add((node, OPM.refines, self.thing(process)))
-        self.g.add((node, OPM.sentence, self.sentence))
-        child = self.opd_node(opds[1]) if len(opds) == 2 else self.opd
-        if child is not None:
-            self.g.add((node, OPM.childOPD, child))
-            self.g.add((child, OPM.refines, self.thing(process)))
-            if len(opds) == 2:
-                self.g.add((child, OPM.parentOPD, self.opd_node(opds[0])))
-                self.refinement_node(self.opd_node(opds[0]), child, self.thing(process), "in-zooming")
-        self.shown(child, [sub for group in steps for sub in group] + interim)
-        self.zooms.append((process, steps, interim, node))
+    # rozklad (in-zoom, unfold)
 
-    def shown(self, opd, names: list):
-        """The refinees named by a zoom or unfold sentence appear in the OPD of the refinement (the child OPD of a
-        new-diagram form, else the paragraph of the sentence), also when no other sentence there names them."""
-        here, self.opd = self.opd, opd
+    def show(self, opd, names: list[str]) -> None:
+        """Věci z rozkladu jsou v jeho OPD, i když tam o nich není žádná věta"""
+        current = self.opd
+        self.opd = opd
         for name in names:
             self.thing(name)
-        self.opd = here
+        self.opd = current
 
-    def refinement_node(self, parent, child, thing, kind: str):
-        """One edge of the OPD tree (14.2.2.6.1.1) with the sentence that states it: opm:Refinement."""
-        node = self.new("e")
-        self.g.add((node, RDF.type, OPM.Refinement))
-        self.g.add((node, OPM.sentence, self.sentence))
-        self.g.add((node, OPM.parent, parent))
-        self.g.add((node, OPM.child, child))
-        self.g.add((node, OPM.refines, thing))
-        self.g.add((node, OPM.kind, Literal(kind)))
+    def add_child_opd(self, parent: str, child: str, thing, kind: str):
+        """Hrana stromu OPD"""
+        parent_node = self.opd_node(parent)
+        child_node = self.opd_node(child)
+        self.add(child_node, OPM.parentOPD, parent_node)
+        self.add(child_node, OPM.refines, thing)
+        node = self.new("e", OPM.Refinement)
+        self.add(node, OPM.sentence, self.sentence)
+        self.add(node, OPM.parent, parent_node)
+        self.add(node, OPM.child, child_node)
+        self.add(node, OPM.refines, thing)
+        self.add(node, OPM.kind, kind)
+        return child_node
 
-    def unfold(self, d, t):
-        refs = [c for c in kids(t) if self.is_ref(c)]
-        thing = self.ref(refs[0])
-        opds = [str(c) for c in t.children if isinstance(c, Token) and re.fullmatch(r"SD\d*(?:\.\d+)*", str(c))]
-        node = self.new("u")
-        self.g.add((node, RDF.type, OPM.Unfold))
-        self.g.add((node, OPM.refines, self.thing(thing)))
-        self.g.add((node, OPM.sentence, self.sentence))
+    def zoom(self, tree: Tree) -> None:
+        tree = trees.first(tree, "opc_zoom") or tree
+        process = trees.names(tree)[0]
+        labels = opd_labels(tree)
+        steps = [trees.names(step) for step in trees.children(trees.first(tree, "seq_list"))]
+        interim = []
+        if trees.first(tree, "obj_list"):       # as well as Object
+            interim = [end.name for end in self.ends(tree, "obj_list")]
+
+        node = self.new("z", OPM.InZoom)
+        self.add(node, OPM.refines, self.thing(process))
+        self.add(node, OPM.sentence, self.sentence)
         child = self.opd
-        if len(opds) == 2:
-            child = self.opd_node(opds[1])
-            self.g.add((child, OPM.parentOPD, self.opd_node(opds[0])))
-            self.g.add((child, OPM.refines, self.thing(thing)))
-            self.refinement_node(self.opd_node(opds[0]), child, self.thing(thing), "unfolding")
-        refinees = [r for pl in kids(t, "proc_list") for r in self.refs(pl)]
-        self.shown(child, refinees)
-        for r in refinees:
-            self.g.add((node, OPM.refinee, self.things[r]))
-            self.g.add((self.things[thing], OPM.refinee, self.things[r]))       # refinement tree (14-020)
+        if len(labels) == 2:
+            child = self.add_child_opd(*labels, self.thing(process), "in-zooming")
+        elif child is not None:
+            self.add(child, OPM.refines, self.thing(process))
+        if child is not None:
+            self.add(node, OPM.childOPD, child)
+        zoom = model.Zoom(process, steps, interim, node)
+        self.show(child, zoom.subprocesses() + interim)
+        self.zooms.append(zoom)
 
-    def refinement(self, t):
-        """ "SD is refined by in-zooming P in SD1." names P; it does not place P in the paragraph it stands in
-        (the sentence may be written in SD or in SD1): whether P appears in the parent OPD is what OPM-14-094
-        checks."""
-        opds = [str(c) for c in t.children if isinstance(c, Token) and re.fullmatch(r"SD\d*(?:\.\d+)*", str(c))]
-        thing = self.ref([c for c in kids(t) if self.is_ref(c)][0])
-        child = self.opd_node(opds[1])
-        here, self.opd = self.opd, None
-        node = self.thing(thing)
-        self.opd = here
-        self.g.add((child, OPM.parentOPD, self.opd_node(opds[0])))
-        self.g.add((child, OPM.refines, node))
-        self.refinement_node(self.opd_node(opds[0]), child, node,
-                             "unfolding" if "unfolding" in toks(t) else "in-zooming")
+    def unfold(self, tree: Tree) -> None:
+        name = trees.names(tree)[0]
+        labels = opd_labels(tree)
+        node = self.new("u", OPM.Unfold)
+        self.add(node, OPM.refines, self.thing(name))
+        self.add(node, OPM.sentence, self.sentence)
+        child = self.opd
+        if len(labels) == 2:
+            child = self.add_child_opd(*labels, self.thing(name), "unfolding")
+        refinees = []
+        for listed in trees.children(tree, "proc_list"):
+            refinees += trees.names(listed)
+        self.show(child, refinees)
+        for refinee in refinees:
+            self.add(node, OPM.refinee, self.things[refinee])
+            self.add(self.things[name], OPM.refinee, self.things[refinee])
 
-    # ---------------------------------------------------------------- whole model
+    def refinement(self, tree: Tree) -> None:
+        """SD is refined by in-zooming Process in SD1."""
+        current = self.opd
+        self.opd = None     # věta neříká že process v tomhle OPD je
+        thing = self.thing(trees.names(tree)[0])
+        self.opd = current
+        kind = "unfolding" if "unfolding" in trees.tokens(tree) else "in-zooming"
+        self.add_child_opd(*opd_labels(tree)[:2], thing, kind)
 
-    def finish(self):
-        g = self.g
-        self.opd = None                                    # what is added here belongs to no single paragraph
-        for name, node in self.things.items():
-            for k in self.kind[name]:
-                g.add((node, RDF.type, OPM.Object if k == "object" else OPM.Process))
-                if (name, k) in self.kind_at:
-                    g.add((node, OPM[k + "Sentence"], self.kind_at[(name, k)]))
-        # processes in in-zooms and their order (14.2.1.3)
-        for process, steps, interim, node in self.zooms:
-            pnode = self.things[process]
-            if self.kind[process] == {"process"} or not self.kind[process]:
-                g.add((pnode, RDF.type, OPM.Process))
-            for order, group in enumerate(steps, 1):
-                for sub in group:
-                    snode = self.thing(sub)
-                    g.add((snode, OPM.subprocessOf, pnode))
-                    g.add((snode, OPM.stepOrder, Literal(order)))
-                    if self.kind[process] != {"object"}:
-                        g.add((snode, RDF.type, OPM.Process))
-                        if g.value(snode, OPM.processSentence) is None:
-                            g.add((snode, OPM.processSentence, g.value(node, OPM.sentence)))
-            for obj in interim:
-                g.add((self.thing(obj), OPM.interimOf, pnode))
-            # Annex A: a list of refinees ends with "in that sequence", unless all of them are parallel
-            # ("zooms into parallel A and B"); without it the order is not stated. OPCloud: "in that time sequence".
-            sentence = g.value(node, OPM.sentence)
-            if not (len(steps) == 1 and len(steps[0]) > 1) and \
-                    not re.search(r"\bin that (?:time )?sequence\b", str(g.value(sentence, OPM.text))):
-                defect = self.new("d")
-                g.add((defect, RDF.type, OPM.Defect))
-                g.add((defect, OPM.violates, Literal("OPM-14-041" if self.kind[process] == {"object"}
-                                                     else "OPM-14-035")))
-                g.add((defect, OPM.sentence, sentence))
-                g.add((defect, OPM.detail, Literal(
-                    'the list does not end with ", in that sequence", so it states no order; parallel ones are '
-                    'written "zooms into parallel A and B"')))
-            # links attached to the contour of the in-zoomed process apply to its subprocesses (14.2.2.4.1):
-            # those written in the OPD of the in-zoom; without OPD paragraphs every link of the process may be one
-            child = g.value(node, OPM.childOPD)
-            subs = [self.thing(sub) for group in steps for sub in group]
-            for link in list(g.subjects(OPM.process, pnode)):
-                opd = g.value(link, OPM.inOPD)
-                if (link, RDF.type, OPM.ProceduralLink) in g and (child is None or opd is None or opd == child):
-                    for snode in subs:
-                        g.add((link, OPM.distributedTo, snode))
-        # default generic properties (7.3.4); primary essence = setting, else the essence of the majority of all
-        # things: a thing without a stated essence is informatical (the default of Annex A, A.4.4.2), so one
-        # sentence "X is physical." among unstated things does not make the whole model physical
-        essences = Counter(self.stated[name].get("essence", "informatical") for name in self.things)
-        primary = self.primary_essence or ("physical" if essences["physical"] > essences["informatical"]
-                                           else "informatical")
-        for name, node in self.things.items():
-            g.add((node, OPM.essence, Literal(self.stated[name].get("essence", primary))))
-            g.add((node, OPM.affiliation, Literal(self.stated[name].get("affiliation", "systemic"))))
-        g.add((M.model, RDF.type, OPM.Model))
-        g.add((M.model, OPM.primaryEssence, Literal(primary)))
-        # states and modifier of each procedural link as one value (OPM-8-004: same kind, other spec = other link)
-        for link in list(g.subjects(RDF.type, OPM.ProceduralLink)):
-            spec =[f"{p}={','.join(sorted(str(o) for o in g.objects(link, OPM[p])))}"
-                    for p in ("state", "fromState", "toState", "modifier")]
-            g.add((link, OPM.linkSpec, Literal(";".join(spec))))
-        # direct role properties object -> process
-        for cls, prop in ROLE.items():
-            for link in g.subjects(RDF.type, OPM[cls]):
-                o, p = g.value(link, OPM.object), g.value(link, OPM.process)
-                if o is not None and p is not None:
-                    g.add((o, OPM[prop], p))
-                    g.add((o, OPM.transformedBy if prop.endswith("By") else OPM.enables, p))
-        # direct structural properties for paths in the shapes: refinement tree, specialization, instances
-        for cls, prop in (("AggregationLink", "hasPart"), ("ExhibitionLink", "hasFeature"),
-                          ("GeneralizationLink", "hasSpecialization"), ("ClassificationLink", "hasInstance")):
-            for link in g.subjects(RDF.type, OPM[cls]):
-                s, t = g.value(link, OPM.source), g.value(link, OPM.target)
-                if s is not None and t is not None:
-                    g.add((s, OPM[prop], t))
-                    g.add((s, OPM.refinee, t))
-                    if prop == "hasSpecialization":
-                        g.add((t, OPM.specializes, s))
-                    if prop == "hasInstance":
-                        g.add((t, OPM.instanceOf, s))
-        for sub, parent in list(g.subject_objects(OPM.subprocessOf)):
-            g.add((parent, OPM.refinee, sub))
-        # "Attribute of X is v." (11.3) declares v as a possible value of the attribute, unless X is a
-        # specialization or an instance whose general or class gives the attribute its possible values (10.3.4.3,
-        # 10.3.5.1): then the sentence uses a value, and OPM-9-036 checks it against the inherited ones
-        valued = {feat for feat, _, _ in self.values} | {owner for (owner, _), st in self.states.items()
-                                                         if (st, OPM.declared, Literal(True)) in g}
-        for feat, value, sentence in self.values:
-            fname, owner = feat.split(" of ", 1)
-            todo, seen, inherits = [self.things[owner]], set(), False
-            while todo and not inherits:
-                thing = todo.pop()
-                for anc in [a for p in (OPM.specializes, OPM.instanceOf) for a in g.objects(thing, p)]:
-                    if anc not in seen:
-                        seen.add(anc)
-                        todo.append(anc)
-                        inherits = inherits or f"{fname} of {g.value(anc, OPM.name)}" in valued
-            if inherits:
-                g.add((self.states[(feat, value)], OPM.valueSentence, sentence))
-            else:
-                g.add((self.states[(feat, value)], OPM.declared, Literal(True)))
-        for name, node in self.things.items():
-            if " of " in name:
-                g.add((node, OPM.featureName, Literal(name.split(" of ", 1)[0])))
-        # exhibition: attribute or operation by list position and kind of the exhibitor (10.3.3.1)
-        for link in g.subjects(RDF.type, OPM.ExhibitionLink):
-            n = g.value(link, OPM.featureList)
-            if n is None:
-                continue
-            exhibitor = g.value(link, OPM.source)
-            is_process = (exhibitor, RDF.type, OPM.Process) in g
-            first = "operation" if is_process else "attribute"
-            other = "attribute" if is_process else "operation"
-            g.add((link, OPM.featureRole, Literal(first if int(n) == 1 else other)))
-        # minimal and maximal duration of a process as numbers, when both are given in the same unit (OPM-9-170):
-        # from the duration sentences of OPCloud and from the exception links (9.5.4.2, 9.5.4.3)
-        for node in list(self.things.values()):
-            mins = [(str(d), g.value(node, OPM.durationSentence)) for d in g.objects(node, OPM.minDuration)]
-            maxs = [(str(d), g.value(node, OPM.durationSentence)) for d in g.objects(node, OPM.maxDuration)]
-            for link in g.subjects(OPM.source, node):
-                if (link, RDF.type, OPM.ExceptionLink) in g:
-                    under = str(g.value(link, OPM.exceptionKind)) == "undertime"
-                    (mins if under else maxs).append((str(g.value(link, OPM.duration)), g.value(link, OPM.sentence)))
-            for dmin, smin in mins:
-                for dmax, smax in maxs:
-                    low, high = amount(dmin), amount(dmax)
-                    if low and high and low[1] == high[1]:
-                        g.add((node, OPM.minDurationValue, Literal(low[0])))
-                        g.add((node, OPM.maxDurationValue, Literal(high[0])))
-                        if low[0] > high[0]:               # for the report: the two durations as written, where
-                            g.add((node, OPM.durationsShown, Literal(f"{dmin} | {dmax}")))
-                            g.add((node, OPM.durationsSentence, max(smin, smax, key=lambda s: (
-                                int(g.value(s, OPM.line)), int(g.value(s, OPM.column))))))
-        # humans: only when the input gives the list
-        if self.humans is not None:
-            for name, node in self.things.items():
-                if (node, RDF.type, OPM.Object) in g:
-                    g.add((node, OPM.isHuman, Literal(name.lower() in self.humans)))
-        return g
+    def folding(self, tree: Tree) -> None:
+        """Process is folding of SD1. (rozklad sám popisuje odstavec SD1)"""
+        self.thing(trees.names(tree)[0])
 
 
-DECLARING = ("state_enum", "state_enum_open", "single_state", "state_mark", "states_mark", "ax_combined_state")
+# celý dokument
 
-
-def scan(b: Builder, doc: parser.Document):
-    """Whole-model facts needed before reading a sentence: declared states and the names used other than as the
-    object at the start of a sentence (for a capitalised initial state, Builder.initial_state)."""
-    for s in doc.sentences:
-        if not s.ok:
+def survey(builder: Builder, document: parser.Document) -> None:
+    """Stavy a jména z celého textu, než se začnou číst věty"""
+    for sentence in document.sentences:
+        if not sentence.ok:
             continue
-        node = s.tree.children[0]
-        if node.data == "path_sentence":
-            node = kids(node)[0]
-        start = getattr(node.meta, "start_pos", None)
-        if node.data in DECLARING:
-            refs = [c for c in kids(node) if b.is_ref(c)]
-            if refs:
-                b.declared.setdefault(b.ref(refs[0]), set()).update(b.states_of(node))
-        skip = set()
-        for t in node.iter_subtrees_topdown():
-            if b.is_ref(t):
-                b.names.add(b.ref(t))
-            if t.data == "obj" and getattr(t.meta, "start_pos", None) == start:
-                skip.update(id(c) for c in kids(t) if b.is_ref(c))
-            elif b.is_ref(t) and id(t) not in skip:
-                b.named_elsewhere.add(b.ref(t))
+        tree = parser.root(sentence.tree)
+        if tree.data in parser.DECLARING and trees.names(tree):
+            builder.declared[trees.names(tree)[0]].update(trees.all_states(tree))
+
+        at_start = set()        # objekt, kterým věta začíná
+        for node in tree.iter_subtrees_topdown():
+            if node.data == "obj" and trees.start_of(node) == trees.start_of(tree):
+                at_start.update(id(child) for child in trees.children(node))
+            if trees.is_name(node):
+                builder.names.add(trees.name(node))
+                if id(node) not in at_start:
+                    builder.named_elsewhere.add(trees.name(node))
 
 
-def convert(doc: parser.Document, humans: set | None = None, primary_essence: str | None = None) -> Graph:
-    b = Builder({h.strip().lower() for h in humans} if humans is not None else None, primary_essence)
-    scan(b, doc)
-    for label, title, line in doc.paragraphs:         # paragraph heading = where an OPD rule is reported
-        node = M[f"p{line}"]
-        b.g.add((node, RDF.type, OPM.Paragraph))
-        b.g.add((node, OPM.heads, b.opd_node(label)))
-        b.g.add((node, OPM.line, Literal(line)))
-        b.g.add((node, OPM.column, Literal(1)))
-        b.g.add((node, OPM.text, Literal(f"{label}: {title}" if title else label)))
-    for s in doc.sentences:
-        if s.ok:
+def add_heading(builder: Builder, label: str, title: str | None, line: int) -> None:
+    """Nadpis odstavce OPD"""
+    node = M[f"p{line}"]
+    builder.add(node, RDF.type, OPM.Paragraph)
+    builder.add(node, OPM.heads, builder.opd_node(label))
+    builder.add(node, OPM.line, line)
+    builder.add(node, OPM.column, 1)
+    builder.add(node, OPM.text, f"{label}: {title}" if title else label)
+
+
+def convert(document: parser.Document, humans: set | None = None, primary_essence: str | None = None) -> Graph:
+    """Graf RDF celého modelu"""
+    if humans is not None:
+        humans = {name.strip().lower() for name in humans}
+    builder = Builder(humans, primary_essence)
+    survey(builder, document)
+    for label, title, line in document.paragraphs:
+        add_heading(builder, label, title, line)
+    for sentence in document.sentences:
+        if sentence.ok:
             try:
-                b.add(s)
-            except Exception as ex:  # noqa: BLE001  a defect of the converter must not stop the validation
-                b.g.add((b.sentence, OPM.unconverted, Literal(f"{type(ex).__name__}: {ex}")))
-    return b.finish()
+                builder.read(sentence)
+            except Exception as error:      # vada validátoru se nahlásí kontrola běží dál
+                builder.add(builder.sentence, OPM.unconverted, f"{type(error).__name__}: {error}")
+    model.complete(builder)
+    return builder.graph
 
 
-def main(argv: list[str]) -> int:
+def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    doc = parser.read(Path(argv[0]).read_text(encoding="utf-8"))
-    humans = None
-    if "--humans" in argv:
-        humans = set(argv[argv.index("--humans") + 1].split(","))
-    g = convert(doc, humans)
-    if "--turtle" in argv:
-        g.serialize(destination=argv[argv.index("--turtle") + 1], format="turtle")
-    links = len(set(g.subjects(RDF.type, OPM.Link)))
-    print(f"vět {len(doc.sentences)}, nečitelných {sum(not s.ok for s in doc.sentences)}, trojic {len(g)}, "
-          f"věcí {len(set(g.subjects(RDF.type, OPM.Thing)))}, vazeb {links}")
+    arguments = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    arguments.add_argument("model")
+    arguments.add_argument("--turtle")
+    arguments.add_argument("--humans")
+    args = arguments.parse_args()
+
+    document = parser.read(Path(args.model).read_text(encoding="utf-8"))
+    humans = set(args.humans.split(",")) if args.humans is not None else None
+    graph = convert(document, humans)
+    if args.turtle:
+        graph.serialize(destination=args.turtle, format="turtle")
+    unreadable = sum(not sentence.ok for sentence in document.sentences)
+    things = len(set(graph.subjects(RDF.type, OPM.Thing)))
+    links = len(set(graph.subjects(RDF.type, OPM.Link)))
+    print(f"sentences {len(document.sentences)}, unreadable {unreadable}, triples {len(graph)}, things {things}, "
+          f"links {links}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

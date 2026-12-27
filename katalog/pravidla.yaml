@@ -1,33 +1,27 @@
-# Catalogue of ISO 19450:2024(en) rules for validating OPL.
-# Single source: SHACL shapes, the coverage table and the test list are generated from this file.
-# Paraphrases only; no longer verbatim passages of the norm (ISO is copyrighted). Grammar productions are named,
-# not copied.
+# Katalog pravidel ISO 19450:2024(en) pro validaci OPL
+# Jediný zdroj pravidel, tvary SHACL z něj generuje katalog/tvary.py
+# Obsah je anglicky a jen vlastními slovy (norma je chráněná), pravidla gramatiky se jen jmenují
 #
-# Fields
-#   id        OPM-<chapter>-<number>; stable, independent of ISO clause numbering
-#   iso       clause of ISO 19450:2024(en)
-#   page      printed page number (PDF page = printed + 8; iso/sNNN.txt = printed + 6)
-#   strength  shall | should | implicit (a requirement stated without the modal verb; covers 0)
-#   covers    how many "shall"/"should" words of the clause this entry accounts for (coverage check, pokryti.py)
-#   source    ISO | OPCloud
-#   category  1 syntax (grammar, Annex A)       2 static structure / semantics (SHACL)
-#             3 OPD graphics (n/a to OPL text)   4 runtime behaviour (not statically checkable)
-#             5 definition / permission (not a rule)
-#   rule      English paraphrase of the requirement
-#   check     by: grammar | shacl | none; core: true if SHACL Core suffices; production (grammar) or plan (shacl);
-#             reason (none); needs: data the OPL text does not contain; status: planned | implemented
-#             (status is set by katalog/tvary.py: SHACL = own shape, or all shared shapes of the plan exist;
-#             grammar = a test shows it: testy/vety_platne.txt names it, or testy/vety_neplatne.txt expects it)
-#   shape     the SHACL shape in Turtle (opm:rule = id); katalog/tvary.py --write generates opmvalid/tvary.ttl
-#   severity  E (shall) | W (should) | I (dialect difference); null when nothing is checked
-#             severity_iso / severity_opcloud (optional): the severity in that profile, when it differs; with it
-#             message_iso / message_opcloud, the report text in that profile (contradictions inside
-#             the norm: the ISO profile accepts every normative version and reports the one a sentence does not follow as I)
-#   message   report text; placeholders in braces are filled by the validator
-#   hint      how to fix
-#             hint_<case> (optional): the hint for a case of the error the validator recognises (it sets the case)
-#   tests     ids of test cases (filled when tests exist)
-#   note      anything a reviewer should know
+# Pole
+#   id        OPM-<kapitola>-<číslo>, na číslování článků normy nezávisí
+#   iso       článek normy
+#   page      tištěná strana (strana PDF = tištěná + 8, soubor iso/sNNN.txt = tištěná + 6)
+#   strength  shall, should nebo implicit (požadavek bez těchto slov)
+#   covers    kolik "shall" a "should" článku záznam pokrývá (kontroluje pokryti.py)
+#   source    ISO nebo OPCloud
+#   category  1 syntaxe (gramatika), 2 struktura a význam (SHACL), 3 grafika OPD (v textu není)
+#             4 chování za běhu (nejde zkontrolovat), 5 definice nebo dovolení (není pravidlo)
+#   rule      požadavek vlastními slovy
+#   check     by: grammar, shacl nebo none
+#             core: true = stačí SHACL Core, needs: údaj, který v OPL není
+#             production (gramatika), plan (tvar) nebo reason (proč se nekontroluje)
+#             status: planned nebo implemented, zapisuje ho katalog/tvary.py
+#   shape     tvar SHACL (Turtle)
+#   severity  E (shall), W (should), I (rozdíl dialektu)
+#             severity_iso, severity_opcloud = jiná závažnost v jednom profilu, stejně message_iso, message_opcloud
+#   message   text hlášení, hodnoty do složených závorek doplní validátor
+#   hint      rada, hint_<případ> = rada pro druh chyby, který validátor pozná
+#   note      poznámka
 
 norm: ISO 19450:2024(en)
 scope_done: ["6", "7", "8", "9", "10", "11", "12", "13", "14", "A", "B"]
@@ -766,7 +760,7 @@ rules:
                       }
                   }""" ] ;
           sh:severity sh:Violation .
-      # A specialization or instance inherits the possible values of an attribute, not the states of the object itself.
+      # specializace a instance dědí možné hodnoty atributu, stavy samotného objektu ne
     severity: E
     message: >-
       State not possible: "{sentence}" uses the state "{state}", which is not a declared state of "{object}".
@@ -3127,7 +3121,7 @@ rules:
       reported as W. Durations in different units are
       not compared.
 
-  # ================================================================ chapter 10 Structural links
+  # ================================================================ kapitola 10 Structural links
   # ---------------------------------------------------------------- 10.1 Kinds of structural links
 
   - id: OPM-10-001
@@ -3771,7 +3765,8 @@ rules:
       core: true
       plan: >-
         Things listed as attributes of an exhibitor are objects; things listed as operations are processes
-        (the sentence separates the two lists with "as well as").
+        (the sentence separates the two lists with "as well as"). A sentence with one list may give either of them
+        ("Object Exhibitor exhibits Operation."), so there the role follows from the kind of the things.
       status: implemented
     shape: |
       opms:OPM-10-037 a sh:NodeShape ; opm:rule "OPM-10-037" ; opm:profile "both" ;
@@ -4341,7 +4336,7 @@ rules:
         state-specified characterization ("Special exhibits value Attribute.", 10.4.1).
       status: implemented
     shape: |
-      # focus = the later specialization, value = the earlier one with the same fixed values
+      # focus = pozdější specializace, value = dřívější se stejnými hodnotami
       opms:OPM-10-068 a sh:NodeShape ; opm:rule "OPM-10-068" ; opm:profile "both" ;
           sh:targetSubjectsOf opm:specializes ;
           sh:sparql [ sh:prefixes opms:prefixes ; sh:message "two specializations fix the same attribute values" ;
@@ -4360,7 +4355,7 @@ rules:
                       }
                   }""" ] ;
           sh:severity sh:Warning .
-      # OPTIONAL + !BOUND instead of a nested FILTER NOT EXISTS (rdflib 7 evaluates the nested form wrongly).
+      # OPTIONAL a !BOUND místo vnořeného FILTER NOT EXISTS (rdflib 7 ho vyhodnocuje špatně)
     severity: W
     message: >-
       "{special1}" and "{special2}" fix the same values of the discriminating attributes of "{general}" ({values}).
@@ -4969,7 +4964,7 @@ rules:
     rule: "Written as two unidirectional tagged sentences with the states, one per direction."
     check:
       by: grammar
-      production: "unidirectional tagged structural sentence ×2 (A.4.6.2.2)"
+      production: "unidirectional tagged structural sentence x2 (A.4.6.2.2)"
       status: implemented
     severity: E
     message: "See OPM-10-094 and OPM-10-097."
@@ -5030,7 +5025,7 @@ rules:
     rule: "Written as two unidirectional source-and-destination tagged sentences, one per direction."
     check:
       by: grammar
-      production: "unidirectional tagged structural sentence ×2 (A.4.6.2.2)"
+      production: "unidirectional tagged structural sentence x2 (A.4.6.2.2)"
       status: implemented
     severity: E
     message: "See OPM-10-100."
@@ -5216,9 +5211,8 @@ rules:
     hint: "Without a tag, write \"are related\"."
     tests: []
 
-  # ---------------------------------------------------------------- chapter 10, requirements stated without "shall"
-  # Chapter 10 has 28 statements without "shall"; these two change how other rules are checked,
-  # the rest are descriptions or permissions.
+  # ---------------------------------------------------------------- kapitola 10, požadavky bez "shall"
+  # Kapitola 10 má 28 vět bez "shall", kontrolu jiných pravidel mění jen tyhle dvě
 
   - id: OPM-10-120
     iso: 10.3.5.1
@@ -5252,7 +5246,7 @@ rules:
     severity: null
     tests: []
 
-  # ================================================================ chapter 11 Relationship cardinalities
+  # ================================================================ kapitola 11 Relationship cardinalities
   # ---------------------------------------------------------------- 11.1 Object multiplicity
 
   - id: OPM-11-001
@@ -5661,7 +5655,7 @@ rules:
       Not stated with a modal verb: a consequence of the definition of a range (OPM-11-006), so
       reported as W.
 
-  # ================================================================ chapter 12 Logical operators
+  # ================================================================ kapitola 12 Logical operators
   # ---------------------------------------------------------------- 12.1 AND
 
   - id: OPM-12-001
@@ -5704,13 +5698,15 @@ rules:
           sh:sparql [ sh:prefixes opms:prefixes ; sh:message "links with AND semantics in separate sentences" ;
               sh:select """
                   SELECT $this ?value WHERE {
-                      $this a ?cls ; opm:process ?p ; opm:sentence ?s .
-                      FILTER(?cls IN (opm:ConsumptionLink, opm:ResultLink, opm:EffectLink, opm:AgentLink, opm:InstrumentLink))
-                      ?value a ?cls ; opm:process ?p ; opm:sentence ?s0 .
-                      ?s opm:line ?l ; opm:column ?c ; opm:text ?t .
-                      ?s0 opm:line ?l0 ; opm:column ?c0 ; opm:text ?t0 .
-                      FILTER(?l0 < ?l || (?l0 = ?l && ?c0 < ?c))
-                      FILTER(?t0 != ?t)
+                      {
+                          { $this a ?cls ; opm:process ?p ; opm:sentence ?s .
+                            FILTER(?cls IN (opm:ConsumptionLink, opm:ResultLink, opm:EffectLink, opm:AgentLink, opm:InstrumentLink)) }
+                          ?value a ?cls ; opm:process ?p ; opm:sentence ?s0 .
+                          ?s opm:line ?l ; opm:column ?c ; opm:text ?t .
+                          ?s0 opm:line ?l0 ; opm:column ?c0 ; opm:text ?t0 .
+                          FILTER(?l0 < ?l || (?l0 = ?l && ?c0 < ?c))
+                          FILTER(?t0 != ?t)
+                      }
                       BIND(EXISTS { $this a opm:ChangeLink } AS ?change)
                       BIND(EXISTS { ?value a opm:ChangeLink } AS ?change0)
                       FILTER(?change = ?change0)
@@ -6114,8 +6110,8 @@ rules:
                       BIND (xsd:decimal(REPLACE(STR(?raw), ",", ".")) AS ?p)
                   } GROUP BY $this HAVING (ABS(SUM(?p) - 1) > 0.000001)""" ] ;
           sh:severity sh:Violation .
-      # Only a complete fan is summed; a member without a probability is reported by OPM-12-022.
-      # (OPTIONAL + !BOUND, because rdflib 7 evaluates a FILTER NOT EXISTS nested in another one wrongly.)
+      # sčítá se jen úplný vějíř, člen bez pravděpodobnosti hlásí OPM-12-022
+      # (OPTIONAL a !BOUND místo vnořeného FILTER NOT EXISTS, rdflib 7 ho vyhodnocuje špatně)
     severity: E
     message: "Probabilities in \"{sentence}\" add up to {sum}, not 1."
     hint: "Adjust the probabilities so that they sum to exactly 1."
@@ -6183,7 +6179,7 @@ rules:
     severity: null
     tests: []
 
-  # ================================================================ chapter 6 Principles and concepts
+  # ================================================================ kapitola 6 Principles and concepts
 
   - id: OPM-6-001
     iso: 6.1.1
@@ -6482,7 +6478,7 @@ rules:
     message: "See OPM-7-009."
     tests: []
 
-  # ================================================================ chapter 7 OPM thing syntax and semantics
+  # ================================================================ kapitola 7 OPM thing syntax and semantics
 
   - id: OPM-7-001
     iso: 7.1.1
@@ -6954,7 +6950,7 @@ rules:
     hint: "Write \"<Attribute> in <unit>\"."
     tests: []
 
-  # ================================================================ chapter 8 Procedural link overview
+  # ================================================================ kapitola 8 Procedural link overview
 
   - id: OPM-8-001
     iso: 8.1.1
@@ -7058,11 +7054,13 @@ rules:
           sh:sparql [ sh:prefixes opms:prefixes ; sh:message "object linked to a process by more than one procedural link" ;
               sh:select """
                   SELECT DISTINCT $this ?value WHERE {
-                      ?l1 opm:object $this ; opm:process ?value ; a ?k1 ; opm:linkSpec ?x1 .
-                      ?l2 opm:object $this ; opm:process ?value ; a ?k2 ; opm:linkSpec ?x2 .
-                      FILTER (?k1 IN (opm:ConsumptionLink, opm:ResultLink, opm:EffectLink, opm:AgentLink, opm:InstrumentLink))
-                      FILTER (?k2 IN (opm:ConsumptionLink, opm:ResultLink, opm:EffectLink, opm:AgentLink, opm:InstrumentLink))
-                      FILTER ((?k1 != ?k2 || ?x1 != ?x2) && STR(?l1) < STR(?l2))
+                      {
+                          { ?l1 opm:object $this ; opm:process ?value ; a ?k1 ; opm:linkSpec ?x1 .
+                            FILTER (?k1 IN (opm:ConsumptionLink, opm:ResultLink, opm:EffectLink, opm:AgentLink, opm:InstrumentLink)) }
+                          { ?l2 opm:object $this ; opm:process ?value ; a ?k2 ; opm:linkSpec ?x2 .
+                            FILTER (?k2 IN (opm:ConsumptionLink, opm:ResultLink, opm:EffectLink, opm:AgentLink, opm:InstrumentLink)) }
+                          FILTER ((?k1 != ?k2 || ?x1 != ?x2) && STR(?l1) < STR(?l2))
+                      }
                       OPTIONAL { ?l1 opm:inOPD ?d1 } OPTIONAL { ?l2 opm:inOPD ?d2 }
                       FILTER ((!BOUND(?d1) && !BOUND(?d2)) || (BOUND(?d1) && BOUND(?d2) && ?d1 = ?d2))
                       FILTER NOT EXISTS { ?f opm:member ?l1 , ?l2 }
@@ -7075,10 +7073,9 @@ rules:
                       FILTER (?k1 != ?k2 || !BOUND(?t1) || !BOUND(?t2) || BOUND(?both))
                   }""" ] ;
           sh:severity sh:Violation .
-      # Links with different path labels belong to different execution paths (clause 13, Figure 43): not compared.
-      # Two links of one kind at different states are links of two object states (8.1.2 "an object or any one of
-      # its states", Figure 33 "consumes i inspected Blades and b - i new Blades"): reported only when one of them
-      # has no state or when they share a state.
+      # vazby s různým jménem cesty patří do různých průběhů (kapitola 13, obrázek 43) a neporovnávají se
+      # dvě vazby jednoho druhu u různých stavů jsou vazby dvou stavů (8.1.2, obrázek 33)
+      # hlásí se, jen když jedna z nich stav nemá nebo když mají stav společný
     severity: E
     message: >-
       "{object}" is linked to "{process}" twice ({links}); an object links to a process by only one procedural
@@ -7087,6 +7084,9 @@ rules:
       Keep the strongest link (consumption = result > effect > agent > instrument, 14.2.4.1.2); e.g. a process
       that uses and changes an object only affects it: "{process} affects {object}." (with "changes ... from ...
       to ..." only between declared states of the object).
+    hint_strongest: >-
+      Keep only the strongest link (consumption = result > effect > agent > instrument, 14.2.4.1.2), here the
+      {strongest} link: "{kept}." Leave "{object}" out of "{dropped}."
     hint_condition: >-
       Write the condition and the change as one sentence (9.5.3.3): "{suggested}" If "{process}" only needs
       "{object}" and does not change it, keep only the condition sentence.
@@ -7190,7 +7190,7 @@ rules:
               [ sh:class opm:Object ]
           ) ;
           sh:severity sh:Violation ; sh:message "process has no preprocess object" .
-      # Subprocesses are exempt: the implicit invocation of 14.2.2.1 brings the interim object of 9.5.2.5.1 (NOTE).
+      # podprocesy ne, dočasný objekt jim přinese jejich volání (14.2.2.1, 9.5.2.5.1, poznámka)
     severity: E
     message: "\"{process}\" has no input: nothing is consumed, affected, or needed by it."
     hint: "Add what \"{process}\" needs or works on, e.g. \"<Agent> handles {process}.\" or \"{process} requires <Instrument>.\""
@@ -7304,7 +7304,7 @@ rules:
     tests: []
     note: "12.5 asks for event and condition result fans (N-041)."
 
-  # ================================================================ OPCloud profile (not ISO)
+  # ================================================================ profil OPCloud (není v ISO)
 
   - id: OPC-001
     iso: "-"
@@ -7387,7 +7387,7 @@ rules:
       Without the check the converter would drop such a sentence without a report. An OPCloud
       export always writes the mark after the states of its object, so the references give no finding.
 
-  # ================================================================ chapter 13 Execution path and path labels
+  # ================================================================ kapitola 13 Execution path and path labels
 
   - id: OPM-13-001
     iso: "13"
@@ -7455,7 +7455,7 @@ rules:
     hint: "E.g. \"Following path carnivore, Food Preparing consumes Meat.\""
     tests: []
 
-  # ================================================================ chapter 14 Context management
+  # ================================================================ kapitola 14 Context management
   # ---------------------------------------------------------------- 14.1 System diagram (SD)
 
   - id: OPM-14-001
@@ -8416,9 +8416,7 @@ rules:
                       }
                   }""" ] ;
           sh:severity sh:Violation .
-      # Second branch: an invocation or exception link is an event too (9.5.2.5.1 "process invocation shall be an
-      # event"; both are links of 9.5.2 / 9.5.4 that initiate their destination): from a process outside the
-      # in-zoomed process to one of its subprocesses.
+      # druhá část: volání a výjimka jsou taky události (9.5.2.5.1), zvenku nesmí vést na podproces
     severity: E
     message: >-
       "{sentence}": the event comes from "{object}" outside the in-zoomed "{process}" and would start its
@@ -8443,7 +8441,8 @@ rules:
       plan: >-
         (a) A change link on the in-zoomed process inside its own in-zoom paragraph is underspecified;
         (b) in a split pair ("P1 changes A from s1." / "P2 changes A to s2.") the input subprocess does not come
-        after the output subprocess in the zoom order.
+        after the output subprocess in the zoom order. Not a split pair: the input state is the state the earlier
+        subprocess brought the object to (s1 = s2), or one of the subprocesses belongs to two in-zoomed processes.
       status: implemented
     shape: |
       opms:OPM-14-055 a sh:NodeShape ; opm:rule "OPM-14-055" ; opm:profile "both" ;
@@ -8459,7 +8458,9 @@ rules:
                         ?in a opm:ChangeLink ; opm:process ?value ; opm:object ?o ; opm:fromState ?f .
                         FILTER NOT EXISTS { ?in opm:toState ?any2 }
                         ?out opm:subprocessOf ?p ; opm:stepOrder ?n1 . ?value opm:subprocessOf ?p ; opm:stepOrder ?n2 .
-                        FILTER (?n2 > ?n1) }
+                        FILTER (?n2 > ?n1 && ?f != ?t)
+                        FILTER NOT EXISTS { ?out opm:subprocessOf ?p1 . FILTER (?p1 != ?p) }
+                        FILTER NOT EXISTS { ?value opm:subprocessOf ?p2 . FILTER (?p2 != ?p) } }
                   }""" ] ;
           sh:severity sh:Violation .
     severity: E
@@ -9104,7 +9105,7 @@ rules:
         14.2.4.1.3 are compared by OPM-14-091.
       status: implemented
     shape: |
-      # focus = the link in the abstract OPD, value = the kind that prevails among the links to the subprocesses
+      # focus = vazba v nadřazeném OPD, value = druh, který převažuje u podprocesů
       opms:OPM-14-086 a sh:NodeShape ; opm:rule "OPM-14-086" ; opm:profile "both" ;
           sh:targetClass opm:ProceduralLink ;
           sh:sparql [ sh:prefixes opms:prefixes ; sh:message "abstract link is not the prevailing link to the subprocesses" ;
@@ -9123,8 +9124,9 @@ rules:
                       FILTER (!(?value = opm:EffectLink && !?hc && !?hr && EXISTS { $this a opm:EnablingLink }))
                   }""" ] ;
           sh:severity sh:Violation .
-      # Kinds only; event and condition modifiers are compared by OPM-14-091. An enabler that the subprocesses
-      # only affect is not reported (NOTE 2 of 14.2.2.4.3, N-050: whether it returns to its initial state is not known).
+      # jen druhy, události a podmínky porovnává OPM-14-091
+      # enabler, na který podprocesy jen působí, se nehlásí, neví se, jestli se vrátí do původního stavu
+      # (14.2.2.4.3, poznámka 2, N-050)
     severity: E
     message: >-
       In {opd} "{object}" and "{process}" are linked by {link}, but its strongest link to the subprocesses in
@@ -9164,10 +9166,11 @@ rules:
       core: false
       plan: >-
         For two subprocesses of one in-zoomed process in zoom order: (consumes, consumes), (consumes, affects),
-        (affects, yields) and (yields, yields) on the same object are violations.
+        (affects, yields) and (yields, yields) on the same object are violations. A subprocess of two in-zoomed
+        processes has a different place in each of them and is left out.
       status: implemented
     shape: |
-      # focus = the later link, value = the earlier one
+      # focus = pozdější vazba, value = dřívější
       opms:OPM-14-088 a sh:NodeShape ; opm:rule "OPM-14-088" ; opm:profile "both" ;
           sh:targetClass opm:TransformingLink ;
           sh:sparql [ sh:prefixes opms:prefixes ; sh:message "impossible order of links within an in-zoomed process" ;
@@ -9175,12 +9178,13 @@ rules:
                   SELECT DISTINCT $this ?value WHERE {
                       $this opm:object ?o ; opm:process ?s2 ; a ?k2 . ?s2 opm:subprocessOf ?p ; opm:stepOrder ?n2 .
                       ?value opm:object ?o ; opm:process ?s1 ; a ?k1 . ?s1 opm:subprocessOf ?p ; opm:stepOrder ?n1 .
-                      FILTER (?n2 > ?n1)
-                      FILTER NOT EXISTS { $this a opm:ChangeLink . ?value a opm:ChangeLink }
+                      FILTER (?n2 > ?n1 && ?s1 != ?s2)
                       FILTER NOT EXISTS { ?value opm:modifier "condition" } FILTER NOT EXISTS { $this opm:modifier "condition" }
                       FILTER ((?k1 = opm:ConsumptionLink && (?k2 = opm:ConsumptionLink || ?k2 = opm:EffectLink))
                            || (?k1 = opm:EffectLink && ?k2 = opm:ResultLink)
                            || (?k1 = opm:ResultLink && ?k2 = opm:ResultLink))
+                      FILTER NOT EXISTS { ?s1 opm:subprocessOf ?p1 . FILTER (?p1 != ?p) }
+                      FILTER NOT EXISTS { ?s2 opm:subprocessOf ?p2 . FILTER (?p2 != ?p) }
                   }""" ] ;
           sh:severity sh:Warning .
     severity: W
@@ -9217,7 +9221,7 @@ rules:
                         sh:qualifiedMaxCount 1 ] ;
           sh:severity sh:Warning ; sh:message "process in-zoomed more than once" .
     severity: W
-    message: "\"{process}\" is in-zoomed twice ({opds}); a process has one refinement."
+    message: "\"{process}\" is in-zoomed more than once ({opds}); a process has one refinement."
     hint: "Merge the two in-zoom sentences, or refine one of the subprocesses instead."
     tests: []
     note: "Derived from the premise of 14.2.2.6.1.4 (stated without shall); warning only."
@@ -9277,7 +9281,7 @@ rules:
         combination (consumption with result gives effect) and for the enabler of N-050.
       status: implemented
     shape: |
-      # focus = the link in the abstract OPD, value = the modifier it should have ("condition" or "none")
+      # focus = vazba v nadřazeném OPD, value = modifikátor, který má mít (condition nebo none)
       opms:OPM-14-091 a sh:NodeShape ; opm:rule "OPM-14-091" ; opm:profile "both" ;
           sh:targetClass opm:ProceduralLink ;
           sh:sparql [ sh:prefixes opms:prefixes ; sh:message "abstract link has not the strongest modifier of the links to the subprocesses" ;
@@ -9332,7 +9336,7 @@ rules:
     message: "See OPM-14-086."
     tests: []
 
-  # ================================================================ Annex A (normative) OPL syntax
+  # ================================================================ příloha A (normativní)
 
   - id: OPM-A-001
     iso: A
@@ -9367,7 +9371,7 @@ rules:
       NOTE 1 of A.3.1: spaces outside quotes have no meaning, so every missing or doubled space inside the
       literals is a real defect (N-004, N-016, N-019, N-034).
 
-  # ================================================================ Annex B (informative) guidance; reported as W
+  # ================================================================ příloha B (informativní), hlásí se jako varování
 
   - id: OPM-B-001
     iso: B
@@ -9502,7 +9506,7 @@ rules:
           sh:targetClass opm:Process ;
           sh:property [ sh:severity sh:Warning ; sh:path opm:name ; sh:pattern "^(?:\\S+\\s+){0,3}\\S*ing(?:\\s+of\\s+.+)?$" ] ;
           sh:severity sh:Warning ; sh:message "process name does not end in -ing or has more than four words" .
-      # An operation named after its exhibitor ("Heating of Kettle", 10.3.3.2.2) is checked on its own name.
+      # u operace se jménem nositele ("Heating of Kettle", 10.3.3.2.2) se kontroluje jen její vlastní jméno
     severity: W
     message: "Process name \"{name}\" {problem}; process names end with a verb in -ing and have at most four words."
     hint: "E.g. \"Large City Population Securing\"."
@@ -9549,8 +9553,7 @@ rules:
       more (missing). The norm's concern is the gerund of the process that changes the object (B.6.4 EXAMPLE), so
       only that is reported; an -ing state that names no process is missed (a should rule, reported as W).
 
-# Defects found in the norm itself while building the catalogue. Reported, not silently fixed.
-# verified: where it was checked (the PDF, not only the extracted text).
+# Vady normy nalezené při tvorbě katalogu (N-xxx), verified = kde je to ověřené
 findings:
 
   - id: N-001
@@ -9849,7 +9852,7 @@ findings:
       (9.5.3.3.4); circular graphical definitions in 9.5.3.3.2-9.5.3.3.4 ("the condition ... link with the
       letter c shall denote the condition ... link").
 
-  # ---------------------------------------------------------------- chapter 10
+  # ---------------------------------------------------------------- kapitola 10
 
   - id: N-028
     iso: 10.3.4.1, Figure 24, Annex A.4.6.5
@@ -9953,7 +9956,7 @@ findings:
       institution.", "Phase can be solid, liquid, or gas."), although 10.3.3.2.2 requires "of Exhibitor" when
       values of an attribute are expressed (Figure 25 writes "Travelling Medium of Vehicle can be ...").
 
-  # ---------------------------------------------------------------- chapters 13 and 14
+  # ---------------------------------------------------------------- kapitoly 13 a 14
 
   - id: N-046
     iso: 14.2.1.1, Figure 45, versus Annex A.4.4.4
@@ -10045,7 +10048,7 @@ findings:
       ..." form, but no "is initial and final". OPCloud writes the same combined form as the
       examples.
 
-  # ---------------------------------------------------------------- chapters 6, 7 and 8
+  # ---------------------------------------------------------------- kapitoly 6, 7 a 8
 
   - id: N-052
     iso: 7.3.3, 7.3.4, 10.3.1 versus Annex A.4.4.2
@@ -10121,7 +10124,7 @@ findings:
       without its full stop (10.3.4.1). Figure 29: EXAMPLE 1 lists the values of Keeper as payer, payee and bank,
       while the OPL and the end of the same example say financial institution.
 
-  # ---------------------------------------------------------------- chapter 11
+  # ---------------------------------------------------------------- kapitola 11
 
   - id: N-037
     iso: 11.1-11.3 versus Table 16, Figures 32-34, 26, Annex A.3.2
@@ -10153,7 +10156,7 @@ findings:
       between elements in some declarations, and NOTE 3 and NOTE 4 give the two quote symbols a meaning that
       ISO/IEC 14977 does not have.
 
-  # ---------------------------------------------------------------- chapter 12
+  # ---------------------------------------------------------------- kapitola 12
 
   - id: N-039
     iso: 12.2, Figure 38 versus Tables 17-23 and Annex A

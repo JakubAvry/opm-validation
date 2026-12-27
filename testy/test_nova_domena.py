@@ -1,18 +1,17 @@
-"""Test on a new domain (book lending): one valid model, one mutation at a time with the expected codes, and the
-command line (exit codes, JSON, Turtle, a byte order mark, CRLF line endings, an empty file, --version, a folder).
+"""Model z nové domény (půjčování knih): platný model, jedna chyba po druhé a příkazová řádka
 
-Usage (in the repository root): python testy/test_nova_domena.py
+Použití:
+python testy/test_nova_domena.py
 """
+
+from __future__ import annotations
 import json
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.stdout.reconfigure(encoding="utf-8")
-from opmvalid import VERSION, validate  # noqa: E402
+from rdflib import Graph
+from spolecne import Results, codes_of, command
+from opmvalid import VERSION, validate
 
 BASE = """OPL specification of Book Lending
 SD: Book Lending
@@ -33,26 +32,23 @@ Recording yields Loan Record."""
 HUMANS = {"Librarian"}
 
 
-def replace(old, new):
+def replace(old: str, new: str) -> str:
     assert BASE.count(old) == 1, old
     return BASE.replace(old, new)
 
 
-def add_after(line, extra):
-    assert BASE.count(line) == 1, line
-    return BASE.replace(line, line + "\n" + extra)
+def add_after(line: str, extra: str) -> str:
+    return replace(line, f"{line}\n{extra}")
 
 
-# (name, model, expected E+W codes, humans, profile)
+# (co je v modelu, model, očekávané chyby a varování, lidé, profil)
 CASES = [
     ("valid model", BASE, set(), HUMANS, "iso"),
     ("valid model, OPCloud profile", BASE, set(), HUMANS, "opcloud"),
     ("undeclared state", replace("available or lent.", "available or reserved."), {"OPM-9-036"}, HUMANS, "iso"),
     ("agent not human", BASE, {"OPM-9-028"}, {"Clerk"}, "iso"),
     ("instrument is human", BASE, {"OPM-9-032"}, {"Librarian", "Catalog System"}, "iso"),
-    # first expectation was OPM-7-009 only; the two "Recording yields" sentences also break OPM-12-002 (AND links
-    # of one process in one sentence), a correct finding. OPM-12-002 is I in the ISO profile
-    # (N-062) and E only in the OPCloud profile.
+    # dvě věty "Recording yields" jsou v profilu OPCloud chyba i samy (OPM-12-002), v profilu ISO jen informace (N-062)
     ("thing both object and process", add_after("Recording yields Loan Record.", "Recording yields Checking."),
      {"OPM-7-009"}, HUMANS, "iso"),
     ("thing both object and process, OPCloud profile",
@@ -89,120 +85,90 @@ CASES = [
 ]
 
 
-def codes(rep):
-    return {e["code"] for e in rep["entries"] if e["severity"] in "EW"}
+def check_models(results: Results) -> None:
+    for name, model, expected, humans, profile in CASES:
+        report = validate.check(model, profile, humans)
+        results.expect(name, codes_of(report) == expected, f"want {sorted(expected)}, got {sorted(codes_of(report))}")
 
 
-ok = bad = 0
-for name, model, want, humans, profile in CASES:
-    rep = validate.check(model, profile, humans)
-    got = codes(rep)
-    good = got == want
-    ok += good
-    bad += not good
-    print(f"{'ok ' if good else 'BAD'} {name}: want {sorted(want) or '-'}, got {sorted(got) or '-'}")
-    if not good or name in ("valid model",):
-        for e in rep["entries"]:
-            if e["severity"] in "EW":
-                print(f"      {e['severity']} {e['code']} line {e['line']}: {e['message']}")
-    else:
-        for e in rep["entries"]:
-            if e["code"] in want:
-                print(f"      line {e['line']}: {e['message']}")
-                break
+# příkazová řádka
 
-# ---------------------------------------------------------------- CLI
-print("\nCLI")
-tmp = Path(tempfile.mkdtemp())
+def check_command_line(results: Results, folder: Path) -> None:
+    valid = folder / "valid.opl"
+    valid.write_text(f"{BASE}\n", encoding="utf-8")
+    broken = folder / "broken.opl"
+    broken.write_text(replace("available or lent.", "available or reserved."), encoding="utf-8")
+    humans = ("--humans", "Librarian")
 
+    code, out, err = command(str(valid), *humans)
+    results.expect("valid model: exit 0", code == 0, (code, out, err))
+    results.expect("the version in the text summary", f"OPM validator {VERSION}: " in out, out)
+    code, out, _ = command(str(broken), *humans)
+    results.expect("model with an error: exit 1", code == 1, code)
+    results.expect("text report names line and code", "line 6" in out and "OPM-9-036" in out, out)
+    code, _, err = command(str(folder / "missing.opl"))
+    results.expect("missing file: exit 2, no traceback", code == 2 and "Traceback" not in err, (code, err))
+    code, out, err = command("--version")
+    results.expect("--version", code == 0 and out.strip() == f"OPM validator {VERSION}", (code, out, err))
 
-def cli(*args):
-    r = subprocess.run([sys.executable, "-m", "opmvalid", *args], cwd=ROOT, capture_output=True,
-                       text=True, encoding="utf-8")
-    return r.returncode, r.stdout, r.stderr
+    _, out, _ = command(str(broken), "--format", "json", *humans)
+    report = json.loads(out)
+    errors = [(entry["code"], entry["line"]) for entry in report["entries"] if entry["severity"] == "E"]
+    results.expect("JSON report: the error with its line", errors == [("OPM-9-036", 6)], errors)
+    results.expect("the version in the JSON report", report["validator"] == VERSION, report["validator"])
 
-
-def expect(name, cond, info=""):
-    global ok, bad
-    ok += bool(cond)
-    bad += not cond
-    print(f"{'ok ' if cond else 'BAD'} {name}{'' if cond else '  ' + info}")
+    turtle = folder / "model.ttl"
+    command(str(valid), *humans, "--turtle", str(turtle))
+    results.expect("Turtle written and readable", len(Graph().parse(turtle, format="turtle")) > 0)
 
 
-valid = tmp / "valid.opl"
-valid.write_text(BASE + "\n", encoding="utf-8")
-broken = tmp / "broken.opl"
-broken.write_text(replace("available or lent.", "available or reserved.") + "\n", encoding="utf-8")
+def check_encodings(results: Results, folder: Path) -> None:
+    """Soubory z editorů ve Windows"""
+    bom = b"\xef\xbb\xbf"
+    text = f"{BASE}\n"
+    crlf = text.replace("\n", "\r\n")
+    spaces = "\n\n" + BASE.replace("\n", "  \n") + "\n\n"
+    file = folder / "encoding.opl"
+    for name, data in (("UTF-8 with BOM", bom + text.encode()), ("CRLF line endings", crlf.encode()),
+                       ("BOM and CRLF", bom + crlf.encode()), ("trailing spaces and blank lines", spaces.encode())):
+        file.write_bytes(data)
+        code, out, err = command(str(file), "--humans", "Librarian")
+        results.expect(f"{name}: same as a plain file", code == 0, (code, out, err))
+    file.write_bytes(b"")
+    code, out, err = command(str(file))
+    results.expect("empty file: error EMPTY, exit 1", code == 1 and "EMPTY" in out and "Traceback" not in err,
+                   (code, out, err))
 
-rc, out, err = cli(str(valid), "--humans", "Librarian")
-expect("valid model: exit 0", rc == 0, f"rc={rc} {out[-300:]} {err[-300:]}")
-rc, out, err = cli(str(broken), "--humans", "Librarian")
-expect("model with an error: exit 1", rc == 1, f"rc={rc}")
-expect("text report names line and code", "line 6" in out and "OPM-9-036" in out, out[-500:])
-rc, out, err = cli(str(tmp / "missing.opl"))
-expect("missing file: exit 2, no traceback", rc == 2 and "Traceback" not in err, f"rc={rc} {err[-300:]}")
 
-rc, out, err = cli(str(broken), "--format", "json", "--humans", "Librarian")
-try:
-    j = json.loads(out)
-    expect("JSON parses and has the error with its line",
-           any(e["code"] == "OPM-9-036" and e["line"] == 6 for e in j["entries"]), out[:300])
-except ValueError as e:
-    expect("JSON parses", False, str(e))
+def check_folder(results: Results, folder: Path) -> None:
+    models = folder / "models"
+    (models / "sub").mkdir(parents=True)
+    (models / "a.opl").write_text(f"{BASE}\n", encoding="utf-8")
+    (models / "sub" / "b.opl").write_text(f"{BASE}\nLending consumes\n", encoding="utf-8")
+    code, out, _ = command(str(models), "--humans", "Librarian", "--format", "json")
+    data = json.loads(out)
+    files = [(item["file"], item["report"]["errors"] > 0) for item in data["files"]]
+    results.expect("a folder (JSON): reports by path, exit 1 for the error in sub/b.opl",
+                   code == 1 and data["validator"] == VERSION and files == [("a.opl", False), ("sub/b.opl", True)],
+                   (code, files))
+    code, out, _ = command(str(models), "--humans", "Librarian")
+    results.expect("a folder (text): each report headed by its path",
+                   code == 1 and "== a.opl\n" in out and "== sub/b.opl\n" in out, out)
+    code, _, err = command(str(models), "--turtle", str(folder / "x.ttl"))
+    results.expect("a folder with --turtle: exit 2 and why", code == 2 and "--turtle needs one model" in err, err)
+    code, _, _ = command(str(folder / "missing_folder"))
+    results.expect("a missing folder: exit 2", code == 2, code)
 
-ttl = tmp / "model.ttl"
-rc, out, err = cli(str(valid), "--humans", "Librarian", "--turtle", str(ttl))
-try:
-    import rdflib
-    g = rdflib.Graph().parse(ttl, format="turtle")
-    expect(f"Turtle written and readable ({len(g)} triples)", len(g) > 0)
-except Exception as e:  # noqa: BLE001
-    expect("Turtle written and readable", False, repr(e))
 
-# encodings and line endings from Windows editors
-for label, data in [("UTF-8 with BOM", b"\xef\xbb\xbf" + (BASE + "\n").encode("utf-8")),
-                    ("CRLF line endings", (BASE + "\n").replace("\n", "\r\n").encode("utf-8")),
-                    ("BOM + CRLF", b"\xef\xbb\xbf" + (BASE + "\n").replace("\n", "\r\n").encode("utf-8")),
-                    ("trailing spaces and blank lines", ("\n\n" + BASE.replace("\n", "  \n") + "\n\n").encode())]:
-    f = tmp / "enc.opl"
-    f.write_bytes(data)
-    rc, out, err = cli(str(f), "--humans", "Librarian")
-    expect(f"{label}: same as plain file (exit 0)", rc == 0, f"rc={rc} {out[:400]} {err[-300:]}")
+def main() -> int:
+    results = Results()
+    check_models(results)
+    with tempfile.TemporaryDirectory() as name:
+        check_command_line(results, Path(name))
+        check_encodings(results, Path(name))
+        check_folder(results, Path(name))
+    return results.finish()
 
-empty = tmp / "empty.opl"
-empty.write_text("", encoding="utf-8")
-rc, out, err = cli(str(empty))
-# empty input is an error
-expect("empty file: error EMPTY, exit 1, no crash", rc == 1 and "EMPTY" in out and "Traceback" not in err,
-       f"rc={rc} {out[-300:]} {err[-300:]}")
-print(f"      empty file -> exit {rc}: {out.strip().splitlines()[-1] if out.strip() else err.strip()[-200:]}")
 
-# the version: --version, the field validator of every report, the summary of the text report
-rc, out, err = cli("--version")
-expect("--version: the version, exit 0", rc == 0 and out.strip() == f"OPM validator {VERSION}", f"rc={rc} {out} {err}")
-rc, out, err = cli(str(valid), "--humans", "Librarian", "--format", "json")
-rc2, out2, _ = cli(str(valid), "--humans", "Librarian")
-expect("the version in the JSON report and in the text summary",
-       json.loads(out)["validator"] == VERSION and f"OPM validator {VERSION}: " in out2, out2[-300:])
-
-# a folder: every *.opl in it and below it, one report per file; exit 1 when any has an error
-folder = tmp / "folder"
-(folder / "sub").mkdir(parents=True)
-(folder / "a.opl").write_text(BASE + "\n", encoding="utf-8")
-(folder / "sub" / "b.opl").write_text(BASE + "\nLending consumes\n", encoding="utf-8")
-rc, out, err = cli(str(folder), "--humans", "Librarian", "--format", "json")
-data = json.loads(out) if rc in (0, 1) else {}
-files = [(f["file"], f["report"]["errors"] > 0) for f in data.get("files", [])]
-expect("a folder (JSON): the version and the reports by path, exit 1 for the error in sub/b.opl",
-       rc == 1 and data.get("validator") == VERSION and files == [("a.opl", False), ("sub/b.opl", True)],
-       f"rc={rc} {files} {err[-300:]}")
-rc, out, err = cli(str(folder), "--humans", "Librarian")
-expect("a folder (text): each report headed by its path",
-       rc == 1 and "== a.opl\n" in out and "== sub/b.opl\n" in out, out[-400:])
-rc, out, err = cli(str(folder), "--turtle", str(tmp / "x.ttl"))
-expect("a folder with --turtle: exit 2 and why", rc == 2 and "--turtle needs one model" in err, f"rc={rc} {err}")
-rc, out, err = cli(str(tmp / "sub_empty_folder_missing"))
-expect("a missing path: exit 2", rc == 2, f"rc={rc}")
-
-print(f"\nTOTAL ok {ok}, bad {bad}")
-sys.exit(1 if bad else 0)
+if __name__ == "__main__":
+    sys.exit(main())

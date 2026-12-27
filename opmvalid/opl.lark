@@ -1,14 +1,16 @@
-// OPL grammar for one sentence (ISO 19450:2024, Annex A and the clause text), with the OPCloud dialect.
-// Lark, Earley parser with the dynamic_complete lexer (names and states are multi-word; the parser finds the split).
+// Gramatika jedné věty OPL podle ISO 19450:2024 (příloha A a text kapitol) a dialekt OPCloudu
 //
-// Rule-name prefixes mark where a form comes from:
-//   (none)  form of the clause text of the norm (and of Annex A where they agree)
-//   ax_     form found only in Annex A
-//   opc_    form written by OPCloud (verified in OPCloud exports, testy/reference)
-//   fig_    form found only in an example (figure) of the norm, not in a syntax statement nor in Annex A
-// Defects of the norm the grammar works around are noted with the finding id (katalog/pravidla.yaml, N-xxx).
-// Paragraph labels, numbering and sentence splitting are handled by parser.py, not here.
-// Rules marked with ! keep their literal words in the tree (the converter needs them).
+// Lark, Earley, lexer dynamic_complete (jména a stavy mají víc slov, hranici najde až parser)
+// Odstavce OPD, číslování a dělení textu na věty řeší parser.py
+//
+// Předpona pravidla = odkud forma je:
+//   (žádná) text kapitol normy
+//   ax_     jen příloha A
+//   opc_    jen OPCloud (ověřeno v exportech, testy/reference)
+//   fig_    jen příklad na obrázku normy
+// N-xxx = vada normy, kterou gramatika obchází (katalog/pravidla.yaml)
+// Pravidlo s ! nechává ve stromu i svá pevná slova, převod do RDF je potřebuje
+// Číslo za jménem (.2) = přednost, když větu přečte víc pravidel
 
 start: sentence
 
@@ -20,53 +22,52 @@ start: sentence
          | path_sentence
          | opc_duration
 
-// ------------------------------------------------------------------ names, states, lists
+// jména, stavy, seznamy
 
 thing: NAME unit?
-unit: "in" UNIT                                   // 7.3.5.5: Temperature in degrees Celsius; never "in any state" (9.5.2.3.4)
-feature: thing ("of" thing)+                      // 10.3.3.2.2: Attribute of Exhibitor (also nested)
+unit: "in" UNIT                                   // Temperature in degrees Celsius (7.3.5.5)
+feature: thing ("of" thing)+                      // Attribute of Exhibitor, i vnořeně (10.3.3.2.2)
 ?ref: feature | thing
 
 state: STATE
-states_or: state ("," state)* ","? "or" state                  // body examples, OPCloud (N-010)
-states_and: state ("," state)* ","? "and" state                // Annex A (N-010)
+states_or: state ("," state)* ","? "or" state                  // příklady v kapitolách, OPCloud (N-010)
+states_and: state ("," state)* ","? "and" state                // příloha A (N-010)
 
-// an object as an end of a link: [multiplicity] [state] Name [at state s] [, where constraint]
+// objekt na konci vazby: [násobnost] [stav] jméno [at state s] [, where omezení]
 obj: mult? state? ref opc_at_state? where?
-opc_at_state: "at" "state" state                  // OPCloud: P consumes O at state s
+opc_at_state: "at" "state" state                  // P consumes O at state s
 
 obj_list: obj (("," obj)* ","? "and" obj)?
-obj_alts: obj ("," obj)* ","? ("or" | "and") obj   // fans: 12.2 "and", tables and Annex A "or" (N-039)
+obj_alts: obj ("," obj)* ","? ("or" | "and") obj   // vějíře, 12.2 má "and", tabulky a příloha A "or" (N-039)
 proc_list: ref (("," ref)* ","? "and" ref)?
 proc_alts: ref ("," ref)* ","? ("or" | "and") ref
 
-// Multiplicity (11.1, 11.2, Figures 32-34; Annex A defines no production for it, N-038). Priority .2: "i inspected
-// Blades" is the parameter i and the state inspected, not the state "i inspected"; "An optional Engineer" at the start
-// of a sentence is a multiplicity (Annex A "upper single"), not part of the name.
+// Násobnost (11.1, 11.2, obrázky 32-34), v příloze A chybí (N-038)
+// "i inspected Blades" = parametr i a stav inspected, "An optional Engineer" na začátku věty = násobnost
 !mult.2: mult_range ("or" mult_range)*
        | ("an" | "An") "optional" | "optional" | "Optional" | "many" | "Many"
        | ("at" | "At") "least" ("one" | NUMBER | NUMWORD)
-!mult_range: (MPARAM "=")? mult_value (("to" | "through") mult_value)?   // 11.1 "through"; examples, OPCloud "to" (N-037)
-           | (MPARAM | "a") RELOP mult_value                            // "a <= b inspected Blades" (Figure 33)
+!mult_range: (MPARAM "=")? mult_value (("to" | "through") mult_value)?   // 11.1 "through", příklady a OPCloud "to" (N-037)
+           | (MPARAM | "a") RELOP mult_value                            // "a <= b inspected Blades" (obrázek 33)
 ?mult_value: NUMBER | NUMWORD | MPARAM | MEXPR
-// ", where n<=4", ", where e >= 1, e = b+2*w", ", where b in {0, 1}" (11.2, Figures 32, 34)
+// ", where n<=4", ", where e >= 1, e = b+2*w", ", where b in {0, 1}" (11.2, obrázky 32, 34)
 where: "," "where" constraint ((","|";") constraint)*
 !constraint: c_term (RELOP c_term)+ | MPARAM "in" "{" NUMBER ("," NUMBER)* "}"
 ?c_term: NUMBER | MPARAM | MEXPR
 
 any_of: "at" "least" "one" "of"
 one_of: "exactly" "one" "of" | ax_one_of
-ax_one_of: "one" "of"                             // Annex A "Xor list at end"
+ax_one_of: "one" "of"                             // příloha A, "Xor list at end"
 fan_head_or: "At"i "least" "one" "of"
-fan_head_xor: "Exactly"i "one"i "of" | "One" "of"  // "Exactly One of" in Annex A (N-005)
+fan_head_xor: "Exactly"i "one"i "of" | "One" "of"  // v příloze A "Exactly One of" (N-005)
 
-// ------------------------------------------------------------------ thing description (7.3)
+// popis věci (7.3)
 
-// A.4.4.2: every property is optional; "X is a process." declares only the kind (before the state "a process")
+// Vlastnosti jsou nepovinné, "X is a process." říká jen druh (A.4.4.2)
 generic_property.2: ref "is" article? prop ("and" prop)* kind?
                   | ref "is" article kind
 article: "a" | "an"
-!kind: "object" | "process"            // kept in the tree: the declared kind counts as a use of the thing
+!kind: "object" | "process"            // ve stromu zůstane, druh se počítá jako použití věci
 prop: PROP
 
 !state_sentence: ref "can" "be" (states_or | states_and | state)                          -> state_enum
@@ -77,10 +78,10 @@ prop: PROP
               | "States" states_and "of" ref "are" marks                              -> states_mark
               | ref "is" "initially" state "and" "finally" state                      -> ax_combined_state
               | ref "is" "stateful"                                                   -> opc_stateful
-!opc_state_mark: "State" state "is" marks                                              // OPCloud: State s is initial.
+!opc_state_mark: "State" state "is" marks                                              // bez objektu
 marks: MARK ("and" MARK)*
 
-// ------------------------------------------------------------------ procedural sentences (9, 12)
+// procedurální věty (9, 12)
 
 ?procedural: consumption | result | effect | change | agent | instrument
            | event | condition | invocation | exception | probabilistic
@@ -96,53 +97,54 @@ effect: ref "affects" obj_list
       | (fan_head_or | fan_head_xor) proc_alts "affects" obj
 change: ref "changes" change_item (("," change_item)* ","? "and" change_item)?
       | ref "changes" (any_of | one_of) change_item ("," change_item)* ","? ("or" | "and") change_item
-// Priorities (.N): a multi-word state may contain "to"; the specific forms win over a longer state.
-?change_item: change_io | change_in | change_out | change_out_alts | change_in_alts | opc_change_any | opc_change_to_state
-opc_change_to_state.2: ref "to" "state" state            // "changes Heuristic to state rule of thumb" (NCAI, case11)
+// Víceslovný stav může obsahovat "to", konkrétní formy mají přednost před delším stavem
+?change_item: change_io | change_in | change_out | change_out_alts | change_in_alts
+            | opc_change_any | opc_change_from_any | opc_change_to_state
+opc_change_to_state.2: ref "to" "state" state            // changes Heuristic to state rule of thumb
 change_io.2: ref "from" state "to" to_state
 change_in: ref "from" state
 change_out.1: ref "to" state
-// A.4.5.2.5: alternative output states ("to exactly one of a or b", "to a or b" = state Or list) and alternative input
-// states ("from a or b to c", also without the output state); a list of two states is read as a list, not one state
+// Vějíř koncových stavů ("to exactly one of a or b", "to a or b") i počátečních ("from a or b to c") (A.4.5.2.5)
+// "a or b" je seznam dvou stavů, ne jeden stav
 change_out_alts.3: ref "to" to_alts
 change_in_alts.3: ref "from" one_of? states_or ("to" state)?
 to_alts: (one_of | any_of) states_or | (one_of | any_of) states_and | ax_states_or
-ax_states_or: state ("," state)* ","? "or" state                 // Annex A "state Or list" without "one of"
+ax_states_or: state ("," state)* ","? "or" state                 // příloha A, seznam bez "one of"
 to_state: state | (one_of | any_of) states_or | (one_of | any_of) states_and | ax_to_or
 ax_to_or.3: states_or
-opc_change_any.3: ref "from" state "to" "any" "other" "state" | ref "from" "any" "other" "state" "to" state
+opc_change_any.3: ref "from" state "to" "any" "other" "state"
+opc_change_from_any.3: ref "from" "any" "other" "state" "to" state
 
 agent: obj_list ("handles" | verb_handle) ref
      | obj "handles" (any_of | one_of) proc_alts
      | (fan_head_or | fan_head_xor) obj_alts ("handles" | verb_handle) ref
-     | obj_list ("handles" | verb_handle) ref ("," ref)* ","? "and" ref   -> fig_agent_procs  // Figure 47 (N-061)
-verb_handle: "handle"                              // plural for several agents; Annex A uses it for one too (N-015)
+     | obj_list ("handles" | verb_handle) ref ("," ref)* ","? "and" ref   -> fig_agent_procs  // obrázek 47 (N-061)
+verb_handle: "handle"                              // víc agentů, v příloze A i jeden (N-015)
 instrument: ref "requires" obj_list
           | ref "requires" (any_of | one_of) obj_alts
           | (fan_head_or | fan_head_xor) proc_alts "requires" obj
 
-// events (9.5.2): Object initiates Process, which ...
+// události (9.5.2): Object initiates Process, which ...
 event: obj "initiates" ref "," "which" "consumes" obj                       -> event_consumption
      | obj "initiates" ref "," "which" "affects" obj                        -> event_effect
      | obj "initiates" ref ","? "which" "changes" change_item               -> event_change
      | obj "in" "any" "state" "initiates" ref "," "which" "changes" change_item -> event_change_any
      | obj "initiates" ref "," "which" "requires" obj                       -> event_instrument
      | obj "initiates" "and" "handles" ref                                  -> event_agent
-     | obj "initiates" "and" "handles" (any_of | one_of) proc_alts          -> event_agent_fan  // Table 23
+     | obj "initiates" "and" "handles" (any_of | one_of) proc_alts          -> event_agent_fan  // tabulka 23
      | obj "initiates" (any_of | one_of) proc_alts "," "which" event_tail   -> event_fan
 
-!event_tail: ("consumes" | "affects" | "requires") obj           // no "changes": 12.6 gives the effect fan no
-                                                                  // state-specified version (Table 23)
-          | ("consumes" | "affects") "the" ("initiated" | "occurring") "process"   // Tables 22, 23 (N-042)
+!event_tail: ("consumes" | "affects" | "requires") obj           // bez "changes", vějíř se stavy norma nemá (12.6, tabulka 23)
+          | ("consumes" | "affects") "the" ("initiated" | "occurring") "process"   // tabulky 22, 23 (N-042)
 
-// conditions (9.5.3): several wordings in the norm (N-017, N-018)
+// podmínky (9.5.3), norma má víc znění (N-017, N-018)
 condition: ref "occurs" "if" cond_subject ("," "in" "which" "case" cond_effect)? "," skip   -> cond_occurs
          | ref "occurs" "if" "there" "is" state ref ","? "in" "which" "case" cond_effect "," skip -> ax_cond_there_is
-         | "If"i (cond_subject | obj) "then" cond_then "," "otherwise" "bypass" ref    -> cond_if   // without "exists": N-018
+         | "If"i (cond_subject | obj) "then" cond_then "," "otherwise" "bypass" ref    -> cond_if   // i bez "exists" (N-018)
          | obj "handles" ref "if" cond_subject "," skip                              -> cond_agent
          | ref "requires" "that" cond_subject "," skip                               -> cond_requires_that
          | ref "occurs" "if" opc_negation                                            -> opc_cond_negation
-         // condition link fans (12.5, 12.6, Tables 22, 23)
+         // vějíře podmínek (12.5, 12.6, tabulky 22, 23)
          | (fan_head_or | fan_head_xor) proc_alts "occurs" "if" cond_subject "," "in" "which" "case" cond_effect "," skip -> cond_fan
          | obj "handles" (any_of | one_of) proc_alts "if" cond_subject "," skip     -> cond_agent_fan
          | (fan_head_or | fan_head_xor) proc_alts "requires" "that" cond_subject "," skip -> cond_requires_fan
@@ -164,7 +166,7 @@ invocation: ref "invokes" proc_list
           | ref "invokes" (any_of | one_of) proc_alts
           | (fan_head_or | fan_head_xor) proc_alts "invokes" ref
 
-// exceptions (9.5.4)
+// výjimky (9.5.4)
 !exception: ref "occurs" "if" "duration" "of" ref ("exceeds" | "falls" "short" "of") duration
          | opc_exception
 !opc_exception: ref "occurs" "if" ref ("lasts" "more" "than" | "falls" "short" "of") duration
@@ -172,8 +174,8 @@ duration: (NUMBER | NUMWORD | PARAM) UNIT
 !opc_duration: "The"i ("maximal" | "minimal" | "expected") "duration" "of" ref "is" duration
             | "The"i "minimal" "duration" "and" "maximal" "duration" "of" ref "are" duration "and" duration "," "respectively"
 
-// probabilistic fans (12.7)
-// At least one member carries a probability; a member without one is read (prob_bare) and reported by OPM-12-022.
+// vějíře s pravděpodobností (12.7)
+// Stačí ji mít u jednoho členu, členy bez ní (prob_bare) hlásí OPM-12-022
 probabilistic: ref "yields" _prob_items
              | _prob_procs ("consumes" | "yields" | "affects") obj
 _prob_items: (_item_any ",")* prob_item ("," _item_any)* ","? "or" _item_any
@@ -187,23 +189,23 @@ prob_bare: obj
 prob_proc: ref "with" "probability" PROB
 prob_proc_bare: ref
 
-// ------------------------------------------------------------------ structural sentences (10)
+// strukturní věty (10)
 
 ?structural: aggregation | exhibition | state_characterization | feature_value | generalization | instantiation
            | tagged
 
 aggregation: ref "consists" "of" part_list
 !part_list: obj (("," obj)* ","? "and" (obj | "at" "least" "one" "other" "part" | "other" "parts"))? opc_sequence?
-opc_sequence: "in" "that" "sequence"                 // OPCloud: ordered parts
+opc_sequence: "in" "that" "sequence"                 // části v pořadí
 
 exhibition: ref "exhibits" feat_list ("," "as" "well" "as" feat_list)?
-state_characterization.2: ref "exhibits" state ref   // 10.4.1; before a feature in a state ("exhibits fast Speed")
+state_characterization.2: ref "exhibits" state ref   // 10.4.1, přednost před vlastností ve stavu ("exhibits fast Speed")
 !feat_list: obj (("," obj)* ","? "and" (obj | partial_feature))?
 !partial_feature: "at" "least" ("one" "other" | "another") ("attribute" | "operation" | "operator")
 
 feature_value.2: feature "is" value                    -> attribute_value          // 11.3
              | feature "ranges" "from" value "to" value -> attribute_range
-             | feature "range" "is" value "to" value   -> attribute_range_clause // 11.3 text (N-037)
+             | feature "range" "is" value "to" value   -> attribute_range_clause // text 11.3 (N-037)
 value: NUMBER | state
 
 generalization: ref "is" article ref                                   -> gen_single
@@ -216,14 +218,14 @@ instantiation: ref "is" "an" "instance" "of" ref
              | proc_list "are" "instances" "of" ref
              | proc_list "are" "an" "instance" "of" ref                -> ax_instances   // N-034
 
-// tagged links (10.2, 10.4.2); TAG is any lower-case phrase; the fixed forms above have priority .2 over it
+// pojmenované vazby (10.2, 10.4.2), TAG = jakákoli slova malými písmeny
 tagged: obj "relates" "to" obj                                         -> tagged_null
       | obj "and" obj "are" "related"                                  -> reciprocal_null
       | obj "and" obj "are" "equivalent"                               -> opc_reciprocal_null
       | obj "and" obj "are" TAG                                        -> reciprocal
       | obj TAG obj                                                    -> tagged_uni
 
-// ------------------------------------------------------------------ context management (14)
+// rozklad a OPD (14)
 
 ?context: zoom | unfold | refinement | folding
 
@@ -237,30 +239,26 @@ seq_item: ref | "parallel" ref ("," ref)* ","? "and" ref
 !unfold.2: ref "unfolds" "into" proc_list ("," "as" "well" "as" proc_list)?
       | ref "from" OPD UNFOLD_KIND "in" OPD "into" proc_list ("," "as" "well" "as" proc_list)? -> unfold_new_diagram
 !refinement.2: OPD "is" "refined" "by" ("in-zooming" | "unfolding") ref "in" OPD
-folding: ref "is" "folding" "of" OPD | ref "is" "out" "zoom" "from" OPD
+folding.2: ref "is" "folding" "of" OPD | ref "is" "out" "zoom" "from" OPD
 
 path_sentence: "Following"i "path" LABEL "," sentence
 
-// ------------------------------------------------------------------ terminals
-// Every terminal starts and ends at a word boundary, so that keywords cannot match inside words.
+// terminály (začínají i končí na hranici slova)
 
-// A name: words starting with a capital letter, '#', '&' or digits after the first word ("Mixture Lot #7545").
+// Jméno: slova s velkým písmenem, za prvním i čísla, # a & ("Mixture Lot #7545")
 NAME: /(?<![\w#&'’\/+\-])(?:(?!(?:State|States|If|At|Exactly|One|The|Following)\b)[A-Z#][\w#&'’\/+\-]*(?:[ ]+(?:[A-Z0-9#&][\w#&'’\/+\-]*|&))*)(?![\w#&'’\/+\-])/
-// A state or value: lower-case words (multi-word allowed, N-014); the parser chooses the split. A state never
-// starts with "by default": "X is by default 7." (Annex C, Figure C.4) is not a form the grammar reads, and it must
-// not be read as the value "by default 7".
+// Stav nebo hodnota: i víc slov malými písmeny (N-014)
+// Nezačíná "by default", větu "X is by default 7." (obrázek C.4) gramatika nečte
 STATE: /(?<![\w#&'’\/+\-])(?:(?!(?:by default|optional|many|at least|at state|initially|stateful|not at state|any other state|other states|exactly|one of|at least one of|or|and|where|through|to[ ]+(?:\d+|[a-z]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty))\b)[a-z0-9][\w'’\-&]*(?:[ ]+(?!exactly one of\b|one of\b|at least one of\b)(?:[a-z0-9&][\w'’\-&]*))*)(?![\w#&'’\/+\-])(?<![ ]to)(?<![ ]from)(?<![ ]of)(?<![ ]and)(?<![ ]or)(?<![ ]if)/
 TAG: /(?<![\w#&'’\/+\-])(?:[a-z][\w'’\-]*(?:[ ]+[a-z][\w'’\-]*)*)(?![\w#&'’\/+\-])/
 UNIT: /(?<![\w#&'’\/+\-])(?!any[ ]+state\b)(?:[A-Za-z%°][\w\/%°³²\-]*(?:[ ]+[A-Za-z][\w\/%°³²\-]*)*)(?![\w#&'’\/+\-])/
 PROP: /(?<![\w#&'’\/+\-])(?:physical|informatical|systemic|environmental|persistent|transient|static|dynamic)(?![\w#&'’\/+\-])/i
 MARK: /(?<![\w#&'’\/+\-])(?:initial|final|default)(?![\w#&'’\/+\-])/
 NUMBER: /(?<![\w#&'’\/+\-])(?:\d+(?:[.,]\d+)?)(?![\w#&'’\/+\-])/
-// a number word is lower case (11.1 "two Vehicle specializations"; OPL of Figure 33 uses digits, "1 to 2 Aerospace
-// Engineers handle ..."); a capitalised one is part of a name ("Two Meeting Patient List"), except at the start of
-// a sentence before a range ("Two to four Helpers handle ...")
+// Číslo slovem je malými písmeny ("two Vehicle specializations"), s velkým patří do jména ("Two Meeting Patient List")
+// Výjimka je rozsah na začátku věty ("Two to four Helpers handle ...")
 NUMWORD: /(?<![\w#&'’\/+\-])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|(?<![\s\S])(?:Zero|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Twenty)(?= (?:to|through|or) ))(?![\w#&'’\/+\-])/
-// multiplicity parameter (one lower-case letter, as in all examples of 11.2; "a" alone is the article, so it is a
-// parameter only before a relation) and arithmetic expression (11.2)
+// Parametr násobnosti (jedno malé písmeno, "a" je člen) a výraz s ním (11.2)
 MPARAM: /(?<![\w#&'’\/+\-])[b-z](?![\w#&'’\/+\-])/
 MEXPR: /(?<![\w#&'’\/+\-])[(]*(?:\d+|[a-z])[)]*(?:\s*[+\-–*\/]\s*[(]*(?:\d+|[a-z])[)]*)+(?![\w#&'’\/+\-])/
 RELOP: "<=" | ">=" | "=" | "<" | ">"

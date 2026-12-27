@@ -1,10 +1,9 @@
-// Templates of domain rules (opmvalid/sablony.py): each spec with models that give a known number of its reports.
-// "@@ <spec>" (a YAML flow mapping; a key "terms" beside for and must = the terms of the set) starts a case;
-// "-> <reading>" = the reading the spec must give;
-// "== <n> [| humans=A, B] [| profile=opcloud]" starts a model that gives n reports of the rule; the lines up to
-// the next "==" or "@@" are the model. Every model is valid by the norm (no E or W of the norm), so a report of
-// the rule is the template at work. Every spec has a model with 0 reports and one with more.
-// testy/test_domena.py runs the cases.
+// Zápis pro každou šablonu doménových pravidel, jeho znění a modely s počtem nálezů
+// "@@ <zápis>" = začátek případu (YAML na jednom řádku, terms = pojmy sady)
+// "-> <znění>" = věta, kterou musí zápis dát
+// "== <počet> [| humans=A, B] [| profile=opcloud]" = začátek modelu s počtem nálezů pravidla
+// Modely jsou platné podle normy, každý zápis má model bez nálezu i s nálezem
+// Komentáře níž jsou anglicky, jdou do domeny/SABLONY.md
 
 // ---------------------------------------------------------------- link count
 @@ {for: {kind: process}, must: {link: result, min: 1}}
@@ -1012,6 +1011,14 @@ Creating consumes Request.
 Creating yields Order.
 Approving changes Order from draft to approved.
 Shipping changes Order from approved to shipped.
+// "from any other state to s" enters s
+== 0
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from any other state to shipped.
 == 1
 Order can be draft, approved, or shipped.
 State draft of Order is initial.

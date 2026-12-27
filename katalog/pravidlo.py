@@ -1,177 +1,145 @@
-"""One rule from end to end: the catalogue record, the shall / should sentences of its clause (from iso/, not in the
-repository), the SHACL shape and its tests.
+"""Jedno pravidlo celé: záznam v katalogu, věty normy (když je iso/), tvar SHACL a testy
 
-  python katalog/pravidlo.py 9-036 [--run]   --run: also the invalid test cases of the rule
-  python katalog/pravidlo.py --random        a random checked rule
+Použití:
+python katalog/pravidlo.py 9-036 [--run]        --run = spustí i neplatné modely pravidla
+python katalog/pravidlo.py --random             náhodné pravidlo, které se kontroluje
 """
-from __future__ import annotations
 
+from __future__ import annotations
 import random
 import re
 import sys
-from functools import lru_cache
 from pathlib import Path
-
 import yaml
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-for p in (HERE, ROOT, ROOT / "testy"):
-    if str(p) not in sys.path:
-        sys.path.insert(0, str(p))
-from pokryti import ANNEX, CATEGORY, FIRST_PAGE, HEADING, ISO_PAGES, WORD, _accept  # noqa: E402
+sys.path.append(str(HERE.parent / "testy"))
+from pokryti import CATEGORY, ISO_PAGES, WORDS, clause_lines
+from spolecne import invalid_models, valid_sentences
+from tvary import plan_ids
 
-ID = re.compile(r"OPM-[0-9A-Z]+-\d+|OPC-\d+")
-
-
-@lru_cache(maxsize=1)
-def rules() -> dict:
-    cat = yaml.safe_load((HERE / "pravidla.yaml").read_text(encoding="utf-8"))
-    return {r["id"]: r for r in cat["rules"]}
+PDF_SHIFT = 8       # strana PDF = tištěná strana + 8
+SHOWN_SENTENCES = 5
+SHOWN_MODELS = 3
 
 
-@lru_cache(maxsize=1)
-def iso_clauses() -> dict:
-    """Text of every clause (without its subclauses) and the page files it is on, read once."""
-    out: dict[str, tuple[list, list]] = {}
-    cur = None
-    for f in sorted(ISO_PAGES.glob("s*.txt")):
-        if int(f.stem[1:]) < FIRST_PAGE:
-            continue
-        for line in f.read_text(encoding="utf-8").splitlines():
-            m, a = HEADING.match(line), ANNEX.match(line)
-            if a:
-                cur = a.group(1)
-            elif m and _accept(m.group(1), cur):
-                cur = m.group(1)
-            if cur is not None:
-                lines, files = out.setdefault(cur, ([], []))
-                lines.append(line.strip())
-                if f.name not in files:
-                    files.append(f.name)
-    return out
+def read_rules() -> dict[str, dict]:
+    data = yaml.safe_load((HERE / "pravidla.yaml").read_text(encoding="utf-8"))
+    return {rule["id"]: rule for rule in data["rules"]}
 
 
-def normalize(code: str) -> str:
+def full_code(code: str) -> str:
+    """9-036 -> OPM-9-036"""
     code = code.strip().upper()
-    return code if code.startswith(("OPM-", "OPC-")) else "OPM-" + code
+    return code if code.startswith(("OPM-", "OPC-")) else f"OPM-{code}"
 
 
-def random_code() -> str:
-    return random.choice([i for i, r in rules().items() if r["check"]["by"] in ("shacl", "grammar")])
+def print_record(rule: dict) -> None:
+    check = rule["check"]
+    where = "no ISO clause" if str(rule["iso"]) == "-" else f"ISO {rule['iso']}"
+    if rule.get("page"):
+        where += f", printed page {rule['page']} (PDF page {rule['page'] + PDF_SHIFT})"
+    print(f"{rule['id']}  {where}, {rule['strength']}, source {rule['source']}")
+    checked = f"checked by {check['by']}"
+    if check["by"] == "shacl":
+        checked += " (SHACL Core)" if check.get("core") else " (SHACL-SPARQL)"
+    details = [f"category {rule['category']} {CATEGORY[rule['category']]}", checked]
+    details += [f"{key} {check[key]}" for key in ("status", "needs") if check.get(key)]
+    print("; ".join(details))
+    print(f"\nRULE (paraphrase): {rule['rule']}")
+    for key in ("plan", "production", "reason"):
+        if check.get(key):
+            print(f"{key.upper()}: {check[key]}")
+    if rule.get("severity"):
+        print(f"\nREPORT {rule['severity']}: {rule.get('message') or ''}")
+        if rule.get("hint"):
+            print(f"FIX: {rule['hint']}")
+    if rule.get("note"):
+        print(f"NOTE: {rule['note']}")
 
 
-def info(code: str, run: bool = False, limit: int | None = None) -> dict | None:
-    """Everything about one rule; None when the code is not in the catalogue. run: validate the invalid cases
-    (the first `limit` of them)."""
-    code = normalize(code)
-    r = rules().get(code)
-    if r is None:
-        return None
-    chk = r["check"]
-    out = {
-        "id": code,
-        "where": (f"ISO {r['iso']}, printed page {r['page']} (PDF page {r['page'] + 8})" if r.get("page")
-                  else f"ISO {r['iso']}" if str(r["iso"]) != "-" else "no ISO clause"),
-        "iso": str(r["iso"]), "strength": r["strength"], "source": r["source"],
-        "category": r["category"], "category_name": CATEGORY[r["category"]],
-        "by": chk["by"], "core": chk.get("core"), "status": chk.get("status"), "needs": chk.get("needs"),
-        "rule": r["rule"], "plan": chk.get("plan"), "production": chk.get("production"), "reason": chk.get("reason"),
-        "severity": r.get("severity"), "message": r.get("message"), "hint": r.get("hint"), "note": r.get("note"),
-        "iso_dir": str(ISO_PAGES), "iso_files": [], "iso_sentences": None,
-        "shared": [], "shapes": [], "valid": [], "explained": None, "cases": [],
-    }
-    # ISO text: the sentences with shall / should of the clause
-    if out["iso"] != "-" and ISO_PAGES.exists():
-        lines, files = iso_clauses().get(out["iso"], ([], []))
-        text = " ".join(lines)
-        out["iso_files"] = files
-        out["iso_sentences"] = [s for s in re.split(r"(?<=[.;])\s+(?=[A-Z])", text)
-                                if any(rx.search(s) for rx in WORD.values())]
-    # SHACL shape: own, or the shared shapes named in the plan
-    if chk["by"] == "shacl":
-        if r.get("shape"):
-            out["shapes"] = [r["shape"].rstrip()]
-        else:
-            out["shared"] = [i for i in ID.findall(str(chk.get("plan", ""))) if rules().get(i, {}).get("shape")]
-            out["shapes"] = [rules()[i]["shape"].rstrip() for i in out["shared"]]
-    # tests
-    from test_neplatne import cases  # noqa: E402
-    explained: dict = {}
-    out["cases"] = [{"codes": sorted(c["codes"]), "opts": c["opts"], "lines": [x for x in c["lines"] if x.strip()],
-                     "results": None}
-                    for c in cases((ROOT / "testy" / "vety_neplatne.txt").read_text(encoding="utf-8"), explained)
-                    if code in c["codes"]]
-    out["explained"] = explained.get(code)
-    for line in (ROOT / "testy" / "vety_platne.txt").read_text(encoding="utf-8").splitlines():
-        parts = line.split("\t")
-        if not line.startswith("#") and len(parts) >= 4 and code in [i.strip() for i in parts[2].split(",")]:
-            out["valid"].append(parts[3])
-    if run:
-        from opmvalid import validate  # noqa: E402
-        for c in out["cases"][:limit]:
-            humans = {h.strip() for h in c["opts"]["humans"].split(",")} if "humans" in c["opts"] else None
-            rep = validate.check("\n".join(c["lines"]), c["opts"].get("profile", "iso"), humans)
-            c["results"] = [e for e in rep["entries"] if e["severity"] in "EW"]
-    return out
+def print_norm(clause: str) -> None:
+    """Věty článku se shall a should"""
+    if clause == "-":
+        return
+    if not ISO_PAGES.exists():
+        print(f"\n(ISO text not found: {ISO_PAGES})")
+        return
+    lines = []
+    files = []
+    for current, file, line in clause_lines(ISO_PAGES):
+        if current == clause:
+            lines.append(line.strip())
+            if file not in files:
+                files.append(file)
+    print(f"\nISO {clause} ({', '.join(files) or 'not found'} in {ISO_PAGES}):")
+    sentences = re.split(r"(?<=[.;])\s+(?=[A-Z])", " ".join(lines))
+    required = [sentence for sentence in sentences if any(word.search(sentence) for word in WORDS.values())]
+    for sentence in required or ["(no sentence with shall / should; the requirement is stated without them)"]:
+        print(f"  - {sentence}")
+
+
+def print_shapes(rule: dict, rules: dict[str, dict]) -> None:
+    """Vlastní tvar, nebo tvary, které pravidlo sdílí"""
+    if rule["check"]["by"] != "shacl":
+        return
+    if rule.get("shape"):
+        shared = []
+        shapes = [rule["shape"]]
+    else:
+        shared = [code for code in plan_ids(rule) if rules.get(code, {}).get("shape")]
+        shapes = [rules[code]["shape"] for code in shared]
+    named = f" (shared: {', '.join(shared)})" if shared else ""
+    print(f"\nSHACL SHAPE{named}:")
+    for shape in shapes:
+        print("  " + shape.rstrip().replace("\n", "\n  "))
+
+
+def print_tests(code: str, run: bool) -> None:
+    models, explained = invalid_models()
+    models = [model for model in models if code in model.codes]
+    valid = [sentence.text for sentence in valid_sentences() if code in sentence.rules]
+    print(f"\nTESTS: {len(models)} invalid case(s) in testy/vety_neplatne.txt, "
+          f"{len(valid)} valid sentence(s) in testy/vety_platne.txt")
+    if code in explained:
+        print(f"  no own case: {explained[code]}")
+    for text in valid[:SHOWN_SENTENCES]:
+        print(f"  valid: {text}")
+    for model in models[:SHOWN_MODELS]:
+        options = "".join(f" | {key}={value}" for key, value in model.options.items())
+        print(f"  == {', '.join(sorted(model.codes))}{options}")
+        for line in model.lines:
+            if line.strip():
+                print(f"     {line}")
+        if run:
+            print_report(model)
+    if len(models) > SHOWN_MODELS:
+        print(f"  … and {len(models) - SHOWN_MODELS} more")
+
+
+def print_report(model) -> None:
+    from opmvalid import validate
+    for entry in validate.check(model.text, model.profile, model.humans)["entries"]:
+        if entry["severity"] in ("E", "W"):
+            print(f"     -> {entry['severity']} {entry['code']} line {entry['line']}: {entry['message']}")
 
 
 def main(argv: list[str]) -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
-    args = [a for a in argv if not a.startswith("--")]
+    rules = read_rules()
+    codes = [full_code(arg) for arg in argv if not arg.startswith("--")]
     if "--random" in argv:
-        args = [random_code()]
-    if not args:
+        codes = [random.choice([code for code, rule in rules.items() if rule["check"]["by"] != "none"])]
+    if not codes:
         print(__doc__)
         return 2
-    d = info(args[0], run="--run" in argv, limit=3)
-    if d is None:
-        print(f"{normalize(args[0])}: not in katalog/pravidla.yaml")
+    code = codes[0]
+    if code not in rules:
+        print(f"{code}: not in katalog/pravidla.yaml")
         return 2
-
-    print(f"{d['id']}  {d['where']}, {d['strength']}, source {d['source']}")
-    print(f"category {d['category']} {d['category_name']}; checked by {d['by']}"
-          + (f" ({'SHACL Core' if d['core'] else 'SHACL-SPARQL'})" if d["by"] == "shacl" else "")
-          + (f"; status {d['status']}" if d["status"] else "")
-          + (f"; needs {d['needs']}" if d["needs"] else ""))
-    print(f"\nRULE (paraphrase): {d['rule']}")
-    for key in ("plan", "production", "reason"):
-        if d[key]:
-            print(f"{key.upper()}: {d[key]}")
-    if d["severity"]:
-        print(f"\nREPORT {d['severity']}: {d['message'] or ''}")
-        if d["hint"]:
-            print(f"FIX: {d['hint']}")
-    if d["note"]:
-        print(f"NOTE: {d['note']}")
-
-    if d["iso_sentences"] is not None:
-        print(f"\nISO {d['iso']} ({', '.join(d['iso_files']) or 'not found'} in {d['iso_dir']}):")
-        for s in d["iso_sentences"] or ["(no sentence with shall / should; the requirement is stated without them)"]:
-            print(f"  - {s}")
-    elif d["iso"] != "-":
-        print(f"\n(ISO text not found: {d['iso_dir']})")
-
-    if d["by"] == "shacl":
-        print("\nSHACL SHAPE" + (f" (shared: {', '.join(d['shared'])})" if d["shared"] else "") + ":")
-        for s in d["shapes"]:
-            print("  " + s.replace("\n", "\n  "))
-
-    print(f"\nTESTS: {len(d['cases'])} invalid case(s) in testy/vety_neplatne.txt, "
-          f"{len(d['valid'])} valid sentence(s) in testy/vety_platne.txt")
-    if d["explained"]:
-        print(f"  no own case: {d['explained']}")
-    for s in d["valid"][:5]:
-        print(f"  valid: {s}")
-    for c in d["cases"][:3]:
-        opts = "".join(f" | {k}={v}" for k, v in c["opts"].items())
-        print(f"  == {', '.join(c['codes'])}{opts}")
-        for line in c["lines"]:
-            print(f"     {line}")
-        for e in c["results"] or []:
-            print(f"     -> {e['severity']} {e['code']} line {e['line']}: {e['message']}")
-    if len(d["cases"]) > 3:
-        print(f"  … and {len(d['cases']) - 3} more")
+    print_record(rules[code])
+    print_norm(str(rules[code]["iso"]))
+    print_shapes(rules[code], rules)
+    print_tests(code, "--run" in argv)
     return 0
 
 

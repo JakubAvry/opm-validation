@@ -22,7 +22,7 @@ rules:
         findings: 1
 ```
 
-Below: the meaning of every field, then 147 specs with their readings and 340 models, each with
+Below: the meaning of every field, then 147 specs with their readings and 341 models, each with
 the number of reports the rule gives on it. The models are valid by ISO 19450, so a report is the rule at
 work. The specs and models are those of `testy/domena/sablony.txt`, which `testy/test_domena.py` runs.
 
@@ -1786,6 +1786,14 @@ Creating consumes Request.
 Creating yields Order.
 Approving changes Order from draft to approved.
 Shipping changes Order from approved to shipped.
+// "from any other state to s" enters s
+== 0 reports
+Order can be draft, approved, or shipped.
+State draft of Order is initial.
+Creating consumes Request.
+Creating yields Order.
+Approving changes Order from draft to approved.
+Shipping changes Order from any other state to shipped.
 == 1 report
 Order can be draft, approved, or shipped.
 State draft of Order is initial.

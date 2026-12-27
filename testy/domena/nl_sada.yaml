@@ -1,17 +1,16 @@
-# The measurement set of the AI layer (python testy/mereni_nl.py): English rule sentences written for the
-# measurement. Each sentence has the right kind of answer (expect: ok = one meaning a template can express,
-# ambiguous = two or more meanings, unsupported = not checkable over OPL text, outside = checkable only by a SHACL
-# shape written by the AI) and, for each meaning, the meant rule (spec or shape, never sent to the AI; a shape about
-# OPDs with needs_paragraphs) with models and the number of reports the meant rule gives on each. The models are
-# valid by the norm (checked by python testy/mereni_nl.py). stability: true = asked three times (the same answer?).
-# The sentences are not the examples in the instructions of the AI, and their models use other domains.
+# Sada vět pro měření vrstvy AI (python testy/mereni_nl.py): anglická pravidla napsaná jen pro měření
+#   expect      správný druh odpovědi: ok = jeden význam, vyjádří ho šablona, ambiguous = víc významů
+#               unsupported = z OPL nejde zkontrolovat, outside = jde jen tvarem SHACL od AI
+#   meanings    pro každý význam vzorové pravidlo (AI ho nevidí) a modely s počtem nálezů
+#   stability   true = ptáme se třikrát, jestli AI odpoví stejně
+# Modely jsou platné podle normy, věty ani domény se neopakují z příkladů v zadání pro AI
 
-terms:                      # named selectors, given to the AI with every sentence (as a rule set gives its terms)
+terms:                      # pojmenované výběry, AI je dostane s každou větou
   staff: {kind: object, name: [Nurse, Doctor, Radiologist]}
 
 sentences:
 
-  # ---------------------------------------------------------------- one meaning, a template fits
+  # jeden význam, šablona sedí
 
   - id: NL-001
     text: "Each process has to be handled by at least one agent."
@@ -402,8 +401,7 @@ sentences:
               Treating consumes Referral.
               Treating yields Prescription.
 
-  # ---------------------------------------------------------------- one meaning: comparisons, flow, transitions,
-  # name relations, position and parallel, shown_in, cycles
+  # jeden význam: porovnání, tok objektů, přechody, vztahy jmen, pořadí a souběh, shown_in, cykly
 
   - id: NL-021
     text: "Every process must consume more objects than it yields."
@@ -660,7 +658,7 @@ sentences:
               Binding yields Book.
               Binding invokes Printing.
 
-  # ---------------------------------------------------------------- outside the templates (a SHACL shape by the AI)
+  # mimo šablony (tvar SHACL od AI)
 
   - id: NL-041
     text: "No in-zoom may have more than four subprocesses."
@@ -703,8 +701,8 @@ sentences:
     text: "Every agent of an in-zoomed process must also handle each of its subprocesses."
     expect: outside
     meanings:
-      # a link at the contour of the in-zoomed process applies to every subprocess (ISO 14.2.2.4.1); without OPD
-      # paragraphs every link of the process may be at the contour
+      # vazba na obrysu rozloženého procesu platí pro každý podproces (ISO 14.2.2.4.1)
+      # bez odstavců OPD může být na obrysu každá vazba procesu
       - shape: |
           dom:RULE a sh:NodeShape ; opm:rule "RULE" ;
               sh:targetClass opm:Process ;
@@ -855,7 +853,7 @@ sentences:
               Prescribing consumes Diagnosis.
               Prescribing yields Prescription.
 
-  # ---------------------------------------------------------------- ambiguous (each meaning with its models)
+  # víc významů (každý se svými modely)
 
   - id: NL-023
     text: "The diagram must not show Password."
@@ -1027,7 +1025,7 @@ sentences:
               Assembling requires Tool.
               Assembling yields Product.
 
-  # ---------------------------------------------------------------- not checkable over OPL text
+  # z OPL nejde zkontrolovat
 
   - id: NL-027
     text: "Every order must be delivered within two days of payment."

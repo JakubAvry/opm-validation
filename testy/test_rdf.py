@@ -1,123 +1,138 @@
-"""Converter test: every reference model and every valid sentence converts to RDF without an error, and every opm:
-term the converter writes or the shapes use is declared in opmvalid/ontologie.ttl.
+"""Převod do RDF: všechny modely OPCloudu a platné věty se převedou bez chyby
 
-Usage (in the repository root): python testy/test_rdf.py
+Každý použitý pojem opm: (z převodu i z tvarů) musí být v ontologie.ttl
+Chyba převodu se má nahlásit (INTERNAL), ne shodit validátor
+
+Použití:
+python testy/test_rdf.py
 """
+
 from __future__ import annotations
-
 import sys
-import traceback
-from pathlib import Path
+from rdflib import RDF, Graph, URIRef
+from spolecne import REFERENCES, Results, invalid_models, valid_sentences
+from opmvalid import config, parser, rdf, validate
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "testy"))
-from rdflib import RDF, Graph, URIRef  # noqa: E402
+USED = set()        # pojmy opm: ze všech převodů
 
-from opmvalid import config, parser, rdf  # noqa: E402
+# věta -> co z ní musí být v RDF (stavy změny, nebo dvojice specializace a obecná věc)
+CHANGES = {
+    "Printing changes Paper from blank to printed.": {"from blank", "to printed"},
+    "Printing changes Paper from blank.": {"from blank"},
+    "Printing changes Paper to printed.": {"to printed"},
+    "Printing changes Paper to state printed.": {"to printed"},
+    "Printing changes Paper from blank to any other state.": {"from blank"},
+    "Printing changes Paper from any other state to printed.": {"to printed"},
+    "Printing changes Paper from blank or used to printed.": {"from blank", "from used", "to printed"},
+    "Printing changes Paper from blank to exactly one of printed or torn.": {"from blank", "to printed", "to torn"},
+}
+GENERALS = {
+    "Car is a Vehicle.": {("Car", "Vehicle")},
+    "Car and Truck are Vehicles.\nVehicle is physical.": {("Car", "Vehicle"), ("Truck", "Vehicle")},
+    "Vehicle can be either Car or Truck.": {("Car", "Vehicle"), ("Truck", "Vehicle")},
+    "Vehicle can be one of Car, Truck, or Bus.": {("Car", "Vehicle"), ("Truck", "Vehicle"), ("Bus", "Vehicle")},
+}
 
-REFERENCE = ROOT / "testy" / "reference"   # OPCloud reference models
+# věta se zápornou podmínkou -> vazba musí být NegationLink
+NEGATIONS = [
+    "Printing occurs if Paper does not exist, otherwise Printing is skipped.",
+    "Printing requires that Paper does not exist, otherwise Printing is skipped.",
+    "If Paper does not exist then Printing occurs, otherwise bypass Printing.",
+    "Clerk handles Printing if Clerk does not exist, else Printing is skipped.",
+]
+# různá jména, která by bez rozlišení měla stejnou adresu
+SIMILAR = "Order_Checking affects Order.\nOrder Checking affects Order.\nDoor can be zavřený or zavřené."
 
 
-def unconverted(g) -> list:
-    return [f"{g.value(s, rdf.OPM.text)} ({why})" for s, why in g.subject_objects(rdf.OPM.unconverted)]
+def convert(text: str, humans: set | None = None) -> tuple:
+    """(graf, nepřevedené věty)"""
+    graph = rdf.convert(parser.read(text), humans)
+    USED.update(graph.predicates(), graph.objects(None, RDF.type))
+    failed = [f"{graph.value(sentence, rdf.OPM.text)} ({reason})"
+              for sentence, reason in graph.subject_objects(rdf.OPM.unconverted)]
+    return graph, failed
 
 
-def terms(g) -> set:
-    """The opm: classes and properties a graph uses (predicates, and the objects of rdf:type)."""
-    found = {p for p in g.predicates() if str(p).startswith(config.OPM_NS)}
-    found |= {o for o in g.objects(None, RDF.type) if str(o).startswith(config.OPM_NS)}
-    return found
+def check_references(results: Results) -> None:
+    for file in REFERENCES:
+        graph, failed = convert(file.read_text(encoding="utf-8"))
+        results.expect(f"{file.name}: {len(graph)} triples", not failed, failed)
 
 
-def undeclared(used: set) -> int:
-    onto = Graph().parse(config.ONTOLOGY)
-    declared = {s for s in onto.subjects(RDF.type, None) if str(s).startswith(config.OPM_NS)}
+def check_sentences(results: Results) -> None:
+    """Každá věta se přečte a přidá něco kromě uzlu věty"""
+    empty_model = set(rdf.convert(parser.read("")))
+    wrong = []
+    sentences = valid_sentences()
+    for sentence in sentences:
+        read = parser.read(sentence.text).sentences
+        graph, failed = convert(sentence.text)
+        own = [triple for triple in graph if triple not in empty_model and triple[0] != rdf.M["s1_1"]]
+        if failed or not own or len(read) != 1 or not read[0].ok:
+            wrong.append((sentence.text, failed))
+    results.expect(f"{len(sentences)} valid sentences converted", not wrong, wrong)
+
+
+def check_meaning(results: Results) -> None:
+    """Stavy změny, směr generalizace, záporné podmínky a podobná jména"""
+    def name(node) -> str:
+        return str(graph.value(node, rdf.OPM.name))
+
+    for text, expected in CHANGES.items():
+        graph, _ = convert(text)
+        states = {f"from {name(state)}" for state in graph.objects(None, rdf.OPM.fromState)}
+        states |= {f"to {name(state)}" for state in graph.objects(None, rdf.OPM.toState)}
+        results.expect(text, states == expected, states)
+    for text, expected in GENERALS.items():
+        graph, _ = convert(text)
+        pairs = {(name(special), name(general)) for special, general in graph.subject_objects(rdf.OPM.specializes)}
+        results.expect(text.splitlines()[0], pairs == expected, pairs)
+    for text in NEGATIONS:
+        graph, _ = convert(text)
+        links = list(graph.subjects(RDF.type, rdf.OPM.NegationLink))
+        results.expect(text, len(links) == 1, links)
+    graph, _ = convert(SIMILAR)
+    named = {name(node) for node in graph.subjects(rdf.OPM.name, None)}
+    nodes = set(graph.subjects(rdf.OPM.name, None))
+    results.expect("similar names are different nodes", len(named) == len(nodes) == 6, sorted(named))
+
+
+def check_ontology(results: Results) -> None:
+    for case in invalid_models()[0]:
+        convert(case.text, case.humans)
     shapes = Graph().parse(config.HERE / "tvary.ttl")
-    used = used | {t for triple in shapes for t in triple
-                   if isinstance(t, URIRef) and str(t).startswith(config.OPM_NS)}
-    missing = sorted(str(t)[len(config.OPM_NS):] for t in used - declared)
-    if missing:
-        print(f"CHYBA v ontologii nejsou deklarované: {', '.join(missing)}")
-    print(f"ontologie: použitých tříd a vlastností {len(used)}, nedeklarovaných {len(missing)}")
-    return 1 if missing else 0
+    for triple in shapes:
+        USED.update(triple)
+    used = {term for term in USED if isinstance(term, URIRef) and term.startswith(config.OPM_NS)}
+    declared = set(Graph().parse(config.ONTOLOGY).subjects(RDF.type, None))
+    results.expect(f"{len(used)} classes and properties declared in the ontology", used <= declared, used - declared)
 
 
-def internal() -> int:
-    """A defect of the converter is reported (E INTERNAL with the line), not raised: the sentence that fails is
-    marked and the other sentences are still converted and checked."""
-    from opmvalid import validate
+def check_internal_error(results: Results) -> None:
+    """Věta, na které převod spadne, se nahlásí a ostatní se zkontrolují"""
     original = rdf.Builder.invocation
 
-    def broken(self, t):
+    def broken(self, tree):
         raise ValueError("test")
 
     rdf.Builder.invocation = broken
     try:
         report = validate.check("Brewing consumes Leaf.\nHeating yields Steam.\nBrewing invokes Serving.\n")
-    except Exception as e:  # noqa: BLE001
-        print(f"CHYBA výjimka převodu není zachycená: {type(e).__name__}: {e}")
-        return 1
     finally:
         rdf.Builder.invocation = original
-    got = {(e["code"], e["line"]) for e in report["entries"] if e["severity"] == "E"}
-    # Heating is still checked; the missing output of Brewing is not reported (it may be in the failed sentence)
-    if got != {("INTERNAL", 3), ("OPM-8-008", 2)}:
-        print(f"CHYBA INTERNAL: čekáno INTERNAL na řádce 3 a OPM-8-008 na řádce 2, vyšlo {sorted(got)}")
-        return 1
-    return 0
+    errors = {(entry["code"], entry["line"]) for entry in report["entries"] if entry["severity"] == "E"}
+    # chybějící výstup Brewing se nehlásí, může být ve větě, která spadla
+    results.expect("a defect of the converter is reported", errors == {("INTERNAL", 3), ("OPM-8-008", 2)}, errors)
 
 
 def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
-    bad = 0
-    used = set()
-    for f in sorted(REFERENCE.glob("case*.opl")):
-        doc = parser.read(f.read_text(encoding="utf-8"))
-        try:
-            g = rdf.convert(doc)
-            used |= terms(g)
-            failed = unconverted(g)
-            bad += len(failed)
-            print(f"{f.name}: trojic {len(g)}" + "".join(f"\n  CHYBA {x}" for x in failed))
-        except Exception:  # noqa: BLE001
-            bad += 1
-            print(f"{f.name}: CHYBA")
-            traceback.print_exc(limit=3)
-    total = 0
-    base = set(rdf.convert(parser.read("")))                   # triples of a model without sentences
-    for line in (ROOT / "testy" / "vety_platne.txt").read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        text = line.split("\t", 3)[3].strip()
-        total += 1
-        try:
-            doc = parser.read(text)
-            if len(doc.sentences) != 1 or not doc.sentences[0].ok:
-                bad += 1
-                print(f"CHYBA nečitelná věta | {text}")
-                continue
-            g = rdf.convert(doc)
-            used |= terms(g)
-            failed = unconverted(g)
-            own = [t for t in g if t not in base and t[0] != rdf.M["s1_1"]]        # besides the sentence node
-            if failed:
-                bad += 1
-                print(f"CHYBA {failed[0]}")
-            elif not own:
-                bad += 1
-                print(f"CHYBA věta nedala žádnou trojici | {text}")
-        except Exception as e:  # noqa: BLE001
-            bad += 1
-            print(f"CHYBA {type(e).__name__}: {e} | {text}")
-    from test_neplatne import cases
-    for c in cases((ROOT / "testy" / "vety_neplatne.txt").read_text(encoding="utf-8"), {}):
-        humans = set(c["opts"]["humans"].split(",")) if "humans" in c["opts"] else None
-        used |= terms(rdf.convert(parser.read("\n".join(c["lines"])), humans))
-    bad += undeclared(used)
-    bad += internal()
-    print(f"platných vět {total}, chyb {bad}")
-    return 1 if bad else 0
+    results = Results()
+    check_references(results)
+    check_sentences(results)
+    check_meaning(results)
+    check_ontology(results)
+    check_internal_error(results)
+    return results.finish()
 
 
 if __name__ == "__main__":

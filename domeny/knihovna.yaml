@@ -1,9 +1,7 @@
-# Domain rule set (example): book lending. The rules are added to the rules of ISO 19450:
+# Ukázková sada doménových pravidel: půjčování knih, přidá se k pravidlům normy
 #   python -m opmvalid testy/ukazka_platny.opl --domain domeny/knihovna.yaml
-# Format: opmvalid/domena.py. A rule is a spec (a template of opmvalid/sablony.py: the program writes the SHACL
-# shape, the reading and the default message and hint) or a SHACL shape written directly (field shape; the
-# prefixes sh:, opm:, opms:, rdf:, rdfs:, xsd:, owl: and dom: are declared for it). The reading is checked against
-# the spec when the set is loaded.
+# Pravidlo má zápis (spec, šablony jsou v domeny/SABLONY.md) nebo přímo tvar SHACL (shape)
+# Znění (reading) píše program ze zápisu, při načtení se kontroluje
 
 domain: knihovna
 prefix: LIB
@@ -60,7 +58,7 @@ rules:
           Lending yields Loan Record.
         findings: 1
 
-  - id: LIB-004            # no template fits (a condition on the process): the shape is written directly
+  - id: LIB-004            # tvar SHACL napsaný ručně
     text: "A process that consumes Book must yield Loan Record."
     shape: |
       dom:LIB-004 a sh:NodeShape ; opm:rule "LIB-004" ;
@@ -76,7 +74,7 @@ rules:
       Process "{process}" consumes Book but does not yield Loan Record; domain rule LIB-004: a process that
       consumes Book yields Loan Record.
     hint: 'Add a sentence "{process} yields Loan Record."'
-    absence: true          # the result link may be in an unreadable sentence that names the process
+    absence: true          # chybějící věta může být nečitelná
     tests:
       - ok: |
           Lending consumes Book.
@@ -86,7 +84,7 @@ rules:
           Lending yields Receipt.
         findings: 1
 
-# a model that passes the norm and all enabled rules: the rules do not contradict each other
+# model, který splní normu i všechna zapnutá pravidla (pravidla si neodporují)
 witness: |
   Librarian handles Lending.
   Lending consumes Book.

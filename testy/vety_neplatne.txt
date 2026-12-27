@@ -1,17 +1,16 @@
-// Invalid OPL models, one per SHACL shape; own names, no text copied from the norm.
-// "== <codes> [| humans=A, B] [| profile=opcloud] [| info=A, B]" starts a case; the lines up to the next "==" are
-// its model; info = I codes that must be reported as well.
-// <codes> = the E and W codes the validator must report, all of them and nothing else ("-" = none: a valid
-// model). testy/test_neplatne.py also checks that every message and hint is filled (no "…").
-// Each model is otherwise valid, so an extra code would be a false finding or a cascade.
-// "!! <code>: <reason>" = a shape without its own case, with the reason.
+// Neplatné modely OPL, jeden pro každý tvar SHACL (vlastní jména, nic z textu normy)
+// "== <kódy> [| humans=A, B] [| profile=opcloud] [| info=A, B]" = začátek modelu, model končí dalším "=="
+// kódy = přesně ty chyby a varování, které musí validátor dát ("-" = platný model)
+// info = kódy informací (I), které musí být v hlášení taky
+// "!! <kód>: <důvod>" = tvar, který vlastní model nemá
+// Jinak je každý model platný, kód navíc je falešný nález nebo řetězení chyb
 
 !! OPM-9-001: in OPL the kind of a thing follows from its place in the sentences, so a transforming link with the wrong kind at one end is always the conflict of OPM-7-009 and is reported once by it (cases below).
 !! OPM-9-021: as OPM-9-001, for enabling links.
 !! OPM-9-087: as OPM-9-001, for invocation and exception links.
 !! OPM-10-020: the grammar reads every fundamental-relation sentence with one refineable and at least one refinee; the shape checks RDF that does not come from OPL text.
 
-// ---------------------------------------------------------------- valid models (no false findings)
+// platné modely (žádné falešné nálezy)
 == -
 Brewing consumes Leaf.
 Brewing yields Tea.
@@ -22,37 +21,45 @@ Barista handles Brewing.
 Brewing requires Kettle.
 Brewing changes Water from cold to hot.
 
-// ---------------------------------------------------------------- syntax and dialect
-// an unreadable sentence is reported with the form it was meant to be (opmvalid/syntax.py)
+// syntaxe a dialekt
+// nečitelná věta se hlásí jako forma, kterou měl autor asi na mysli (opmvalid/syntax.py)
 == OPM-9-006
 Brewing consumes
 
-// what Brewing yields is in the unreadable sentence: no OPM-8-010 (I entry: not checked)
+// sloveso bez s se jinak přečte jako pojmenovaná vazba
+== OPM-9-006
+Brewing yields Tea.
+Brewing consume Leaf.
+
+== OPM-9-035
+Brewing affects Water.
+Brewing require clean Kettle.
+
+// co Brewing vytváří, je v nečitelné větě, takže žádné OPM-8-010 (jen informace, že se to nekontrolovalo)
 == OPM-9-014
 Brewing consumes Leaf.
 Brewing yields Tea with chance 0,7.
 
-// no recognisable form
+// forma, která se nedá poznat
 == SYNTAX
 Brewing consumes Leaf.
 Brewing yields Tea.
 Tea Leaf.
 
-// no name error with a nonsense repair: capitals that only turn a verb or a predicate into a name (a tag
-// "Clerk Sets Request to Requested", a generalization "Recorded is Initial") or a property or state mark word
+// velká písmena, ze kterých by oprava udělala nesmysl (tag "Clerk Sets Request to Requested",
+// generalizaci "Recorded is Initial" nebo slovo pro vlastnost a stav), chyba jména se nehlásí
 == SYNTAX
 Tape can be recorded or transcribed.
 recorded is initial.
 Clerk sets Tape to transcribed.
 Transcribing changes Tape from recorded to transcribed.
 
-// ... but a name in lower case is still reported with its repair (7.1.2)
+// jméno malými písmeny se hlásí s opravou (7.1.2)
 == OPM-7-004
 Brewing consumes hot water.
 Brewing yields Tea.
 
-// a lower-case "and" inside a name the text writes twice: the name error with "And" (7.1.2), not a general
-// syntax error or a form error at a shifted place
+// malé "and" uvnitř jména, které text píše dvakrát: chyba jména s "And" (7.1.2), ne obecná syntaktická chyba
 == OPM-7-004
 Order Preparing and Sending is a physical process.
 Order Preparing and Sending yields Parcel.
@@ -61,8 +68,7 @@ Order Preparing and Sending yields Parcel.
 Brewing consumes tea leaf.
 Brewing yields Tea.
 
-// "is by default" (informative Annex C, Figure C.4) is not a sentence form of the norm: unreadable, never read
-// as the value "by default 2"
+// forma "is by default" (informativní příloha C, obrázek C.4) v normě není, nesmí se přečíst jako hodnota
 == SYNTAX
 Kettle exhibits Capacity.
 Capacity of Kettle can be 1, 2, or 3.
@@ -72,23 +78,23 @@ Capacity of Kettle is by default 2.
 Water can be cold or hot.
 Heating changes Water from Cold to Hot.
 
-// a capitalised state in a list of states, after a comma
+// stav s velkým písmenem v seznamu stavů, za čárkou
 == OPM-7-021
 Order can be placed, Paid, or shipped.
 Paying changes Order from placed to paid.
 
-// the states of an unreadable state sentence still count for a capitalised state at the start of a later
-// sentence (9.4.1 NOTE): no cascade of name errors (OPM-7-004)
+// stavy z nečitelné věty platí i pro stav s velkým písmenem na začátku další věty (9.4.1, poznámka)
+// jinak by se řetězily chyby jmen (OPM-7-004)
 == OPM-7-021
 Order can be placed, Awaiting payment, or paid.
 Awaiting payment Order initiates Charging, which changes Order from awaiting payment to paid.
 
-// a result link with an event (8.2.3): no such sentence form
+// vazba result s událostí (8.2.3), taková forma není
 == OPM-8-013
 Brewing consumes Leaf.
 Leaf initiates Brewing, which yields Tea.
 
-// a structural relation with an event (6.2.4)
+// strukturní vazba s událostí (6.2.4)
 == OPM-6-015
 Brewing affects Water.
 Kettle initiates Lid, which consists of Knob.
@@ -97,7 +103,7 @@ Kettle initiates Lid, which consists of Knob.
 Following path green Brewing consumes Green Leaf.
 Brewing yields Tea.
 
-// the same object twice in an event sentence (9.5.2): checked while converting the sentence
+// stejný objekt dvakrát ve větě s událostí (9.5.2), kontroluje se při převodu věty
 == OPM-9-092
 Leaf initiates Brewing, which consumes Water.
 Brewing yields Tea.
@@ -115,7 +121,7 @@ Ready Kettle initiates Brewing, which requires busy Kettle.
 Brewing affects Water.
 Brewing invokes Brewing.
 
-// event fans (12.5, 12.6, Tables 22, 23): one event link per process of the fan, no false finding
+// vějíře událostí (12.5, 12.6, tabulky 22, 23): jedna událost pro každý proces, žádný falešný nález
 == -
 Cup can be clean or dirty.
 Cup initiates exactly one of Pouring or Rinsing, which affects the occurring process.
@@ -123,18 +129,18 @@ Dirty Cup initiates at least one of Washing or Soaking, which consumes the initi
 Washing yields Foam.
 Soaking yields Foam.
 
-// ... but the effect fan has no state-specified version (12.6; Table 23 has none): "which changes" is not a fan
+// vějíř effect se stavy norma nemá (12.6, tabulka 23), "which changes" vějíř není
 == OPM-12-019
 Cup can be clean or dirty.
 Dirty Cup initiates at least one of Washing or Soaking, which changes Cup from dirty to clean.
 
-// ... and the object after "which" is the initiating object, as in the event sentences of 9.5.2
+// objekt za "which" je ten, který proces spustil, jako u vět s událostí (9.5.2)
 == OPM-12-019
 Cup initiates exactly one of Pouring or Rinsing, which consumes Lid.
 Pouring yields Tea.
 Rinsing yields Waste.
 
-// "<Object> in any state initiates ..." (9.5.2.3.4): "in any state" is not a unit of measure
+// "<Object> in any state initiates ..." (9.5.2.3.4), "in any state" není jednotka
 == - | covers=OPM-9-115
 Water can be cold or hot.
 Water in any state initiates Heating, which changes Water to hot.
@@ -143,8 +149,8 @@ Water in any state initiates Heating, which changes Water to hot.
 Water can be cold or hot.
 Cup in any state initiates Heating, which changes Water to hot.
 
-// a multi-word state at the start of a sentence is capitalised too (9.4.1 NOTE, Table 7): it is read
-// as state + object when the object declares that state (also after a path label)
+// víceslovný stav na začátku věty má taky velké písmeno (9.4.1, poznámka, tabulka 7)
+// čte se jako stav a objekt, když objekt ten stav má (i za jménem cesty)
 == - | covers=OPM-9-072
 Barista can be on duty or off duty.
 Order can be awaiting payment or paid.
@@ -160,14 +166,14 @@ Following path quick, On duty Barista handles Brewing.
 Following path quick, Brewing yields Tea.
 Brewing consumes Leaf.
 
-// ... otherwise the lower-case word belongs to a wrongly written name
+// jinak slovo malými písmeny patří ke špatně napsanému jménu
 == OPM-7-004
 Barista can be on duty or off duty.
 On break Barista handles Brewing.
 Brewing affects Water.
 
-// the general of several specializations is written in plural (10.3.4.1, Figures 24, 25): it is the
-// thing named in singular elsewhere in the text, so the specializations inherit its features and their values
+// obecná věc víc specializací se píše v množném čísle (10.3.4.1, obrázky 24, 25)
+// je to věc, kterou text jinde jmenuje v jednotném čísle, specializace tak dědí její vlastnosti a hodnoty
 == -
 Kettle exhibits Color.
 Color of Kettle can be red or blue.
@@ -176,22 +182,22 @@ Glass Kettle and Steel Kettle are Kettles.
 Color of Travel Kettle is red.
 Glass Kettle exhibits blue Color.
 
-// an object after a multiplicity is written in plural (11.1, Figure 33): the same object as its
-// singular in the text or in the list of humans
+// objekt s násobností se píše v množném čísle (11.1, obrázek 33)
+// je to stejný objekt jako v jednotném čísle v textu nebo v seznamu lidí
 == - | humans=Barista
 Bag can be dry or wet.
 2 Baristas handle Brewing.
 Brewing consumes 2 dry Bags.
 Brewing yields Tea.
 
-// a capitalised number word is part of a name, not a multiplicity (11.1, Figure 33 writes digits): no false
-// tagged link "affects" between two things with multiplicity
+// číslo slovem s velkým písmenem je část jména, ne násobnost (11.1, obrázek 33 píše číslice)
+// jinak by vznikla falešná pojmenovaná vazba "affects" mezi dvěma věcmi s násobností
 == -
 Two Cup Tray Filling affects Two Cup Tray.
 Two Cup Tray Filling consumes Tea.
 
-// condition sentences (9.5.3) name their object and their process twice, and the condition state is the input
-// state of a change: checked while converting the sentence, as in event sentences
+// věty s podmínkou (9.5.3) jmenují objekt i proces dvakrát a stav z podmínky je počáteční stav změny
+// kontroluje se při převodu věty, jako u událostí
 == -
 Leaf can be dry or wet.
 Water can be cold or hot.
@@ -204,21 +210,21 @@ Barista handles Pouring if Barista is rested, else Pouring is skipped.
 Pouring occurs if Kettle is ready, otherwise Pouring is skipped.
 Pouring affects Cup.
 
-// another object is consumed than the one of the condition
+// spotřebuje se jiný objekt než ten v podmínce
 == OPM-9-132
 Brewing occurs if Leaf exists, in which case Water is consumed, otherwise Brewing is skipped.
 Brewing yields Tea.
 
-// another process affects the object than the conditioned one
+// objekt ovlivní jiný proces než ten v podmínce
 == OPM-9-135
 Brewing occurs if Water exists, in which case Heating affects Water, otherwise Brewing is skipped.
 
-// the condition is on another object than the agent
+// podmínka je na jiném objektu než agentovi
 == OPM-9-138
 Barista handles Brewing if Trainee exists, else Brewing is skipped.
 Brewing affects Water.
 
-// another process is skipped than the conditioned one
+// přeskočí se jiný proces než ten v podmínce
 == OPM-9-141
 Brewing occurs if Kettle exists, else Pouring is skipped.
 Brewing affects Water.
@@ -228,7 +234,7 @@ Leaf can be dry or wet.
 If dry Leaf exists then Brewing occurs and consumes Tea Bag, otherwise bypass Brewing.
 Brewing yields Tea.
 
-// the condition state is not the input state of the change
+// stav z podmínky není počáteční stav změny
 == OPM-9-147
 Water can be cold or hot.
 Heating occurs if Water is hot, in which case Heating changes Water from cold to hot, otherwise Heating is skipped.
@@ -252,44 +258,113 @@ Kettle can be ready or busy.
 If ready Kettle then Brewing occurs, otherwise bypass Pouring.
 Brewing affects Water.
 
-// an unreadable condition on a state (without "otherwise"): the state-specified form, not that of "exists"
+// nečitelná podmínka na stav (bez "otherwise"): forma se stavem, ne forma s "exists"
 == OPM-9-160
 Kettle can be ready or busy.
 Brewing occurs if Kettle is ready.
 Brewing affects Water.
 
-// ... and in a condition fan (Tables 22, 23)
+// totéž ve vějíři podmínek (tabulky 22, 23)
 == OPM-12-019
 Exactly one of Brewing or Steeping occurs if Leaf exists, in which case the occurring process consumes Water, otherwise these processes are skipped.
 Brewing yields Tea.
 Steeping yields Infusion.
 
-// links with AND semantics in separate sentences (12.1): E in the OPCloud profile; in the ISO profile I, because
-// the examples of the norm write separate sentences too (Figures 11, 33, 47; N-062)
+// vazby s významem AND v samostatných větách (12.1), v profilu OPCloud chyba
+// v profilu ISO jen informace, samostatné věty mají i příklady normy (obrázky 11, 33, 47, N-062)
 == OPM-12-002 | profile=opcloud
 Brewing consumes Leaf.
 Brewing consumes Water.
 Brewing yields Tea.
+
+== OPM-12-002 | profile=opcloud
+Brewing affects Water.
+Brewing yields Tea.
+Brewing yields Foam.
+
+== OPM-12-002 | profile=opcloud
+Brewing affects Water.
+Brewing requires Kettle.
+Brewing requires Filter.
+
+// v jednom odstavci OPD ano, v různých ne
+== OPM-12-002 | profile=opcloud
+SD: Tea Making
+Brewing affects Water.
+Brewing requires Kettle.
+Brewing requires Filter.
+
+== - | profile=opcloud
+SD: Tea Making
+Brewing affects Water.
+Brewing requires Kettle.
+SD1: Brewing in-zoomed
+SD is refined by in-zooming Brewing in SD1.
+Brewing requires Filter.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating affects Water.
+Pouring affects Water.
+Heating requires Kettle.
+Pouring requires Filter.
+
+// stejně tak cesty
+== OPM-12-002 | profile=opcloud
+Brewing affects Water.
+Following path green, Brewing consumes Green Leaf.
+Following path green, Brewing consumes Mint.
+Following path green, Brewing yields Green Tea.
+
+== - | profile=opcloud
+Brewing affects Water.
+Following path green, Brewing consumes Green Leaf.
+Following path black, Brewing consumes Black Leaf.
+Following path green, Brewing yields Green Tea.
+Following path black, Brewing yields Black Tea.
+
+// stejná věta dvakrát, podmínka a vějíř se nespojují
+== - | profile=opcloud
+Brewing affects Water.
+Brewing requires Kettle.
+Brewing requires Kettle.
+
+== - | profile=opcloud
+Brewing affects Water.
+Brewing occurs if Kettle exists, otherwise Brewing is skipped.
+Brewing requires Filter.
+
+== - | profile=opcloud
+Brewing affects Water.
+Brewing requires Filter.
+Brewing occurs if Kettle exists, otherwise Brewing is skipped.
+
+== - | profile=opcloud
+Brewing yields Tea.
+Brewing consumes Water.
+Brewing consumes exactly one of Leaf or Powder.
+
+== - | profile=opcloud
+Brewing yields Tea.
+Brewing consumes exactly one of Leaf or Powder.
+Brewing consumes Water.
 
 == - | info=OPM-12-002
 Brewing consumes Leaf.
 Brewing consumes Water.
 Brewing yields Tea.
 
-// ... as Figure 33 of the norm: two agent sentences of one process, with different multiplicities
+// jako obrázek 33 normy: dvě věty s agentem jednoho procesu a různou násobností
 == - | info=OPM-12-002 | humans=Barista, Trainee
 2 Baristas handle Brewing.
 An optional Trainee handles Brewing.
 Brewing affects Water.
 
-// "affects" and "changes" are different sentence forms: they cannot be joined, no OPM-12-002
+// "affects" a "changes" jsou různé formy a spojit nejdou, žádné OPM-12-002
 == -
 Water can be cold or hot.
 Brewing affects Kettle.
 Brewing changes Water from cold to hot.
 
-// a change only from a state and a change only to a state are different sentence forms (A.4.5.2.5): they cannot
-// be joined, no OPM-12-002
+// změna jen z jednoho stavu a změna jen do jednoho stavu jsou taky různé formy (A.4.5.2.5), žádné OPM-12-002
 == -
 Water can be cold or hot.
 Cup can be empty or full.
@@ -297,27 +372,27 @@ Barista handles Brewing.
 Brewing changes Water from cold.
 Brewing changes Cup to full.
 
-// a lower-case word after a reserved verb is not a tag: the name is written wrongly
+// slovo malými písmeny za slovesem OPL není tag, jméno je napsané špatně
 == OPM-7-004
 Barista handles tea Brewing.
 Tea Brewing affects Water.
 
-// "consumes tea Leaf" reads as the state "tea" of Leaf; the hint names the thing "Tea Leaf" of the model
+// "consumes tea Leaf" se čte jako stav "tea" objektu Leaf, rada nabídne věc "Tea Leaf" z modelu
 == OPM-9-036
 Drying yields Tea Leaf.
 Drying consumes Raw Leaf.
 Brewing consumes tea Leaf.
 Brewing yields Tea.
 
-// an in-zoom list without ", in that sequence" (Annex A A.4.7.4): read, but it states no order (a wording defect);
-// all parallel ("zooms into parallel A and B") needs none
+// rozklad bez ", in that sequence" (příloha A, A.4.7.4) se přečte, ale neříká pořadí
+// "zooms into parallel A and B" pořadí nepotřebuje
 == OPM-14-035
 Brewing zooms into Heating and Pouring.
 Heating affects Water.
 Pouring affects Cup.
 
-// unreadable in-zooms with the hint for what went wrong: "zooms in to" (hint_into), subprocesses written as
-// occurring in parallel (hint_parallel)
+// nečitelné rozklady s radou, co je špatně: "zooms in to" (hint_into) a podprocesy, které mají běžet
+// souběžně (hint_parallel)
 == OPM-14-035
 Brewing zooms in to Heating and Pouring, in that sequence.
 Heating affects Water.
@@ -338,7 +413,7 @@ Brewing requires Kettle.
 Brewing affects Water.
 Kettle zooms into Lid and Base.
 
-// an in-zooming refinement without an in-zoom sentence: the subprocesses (parts) are not stated (14.2.1.3)
+// věta o OPD s rozkladem, ale bez věty s rozkladem samotným, podprocesy tak nejsou známé (14.2.1.3)
 == OPM-14-036 | humans=Assembler
 OPL specification of Assembling
 SD: Product Assembling
@@ -376,8 +451,37 @@ SD1: Car in-zoomed
 SD is refined by in-zooming Car in SD1.
 Car consists of Engine and Wheels.
 
-// paragraphs: label, root label, title, order (14.2.2.6); the paragraph cases below also show the accepted
-// paragraph input (OPM-14-076, OPM-14-077), named by covers=
+// zoom věta v textu bez odstavců
+== -
+Driving requires Car.
+Driving yields Distance.
+SD is refined by in-zooming Car in SD1.
+Car zooms into Engine and Wheels, in that sequence.
+
+// se zoom větou je rozklad objektu v pořádku
+== -
+OPL specification of Car
+SD: Car Driving
+Driving requires Car.
+Driving yields Distance.
+SD1: Car in-zoomed
+SD is refined by in-zooming Car in SD1.
+Car zooms into Engine and Wheels, in that sequence.
+
+// v odstavci se rozkládá něco jiného, hlásí se jen to
+== OPM-14-069
+OPL specification of Car
+SD: Car Driving
+Driving requires Car.
+Driving yields Distance.
+SD is refined by in-zooming Car in SD1.
+SD1: Driving in-zoomed
+Driving zooms into Starting and Moving, in that sequence.
+Starting affects Car.
+Moving yields Distance.
+
+// odstavce: označení, kořen, titul, pořadí (14.2.2.6)
+// modely ukazují i vstup, který se přijme (OPM-14-076, OPM-14-077, uvedené v covers=)
 == OPM-14-076
 OPL specification of Tea Making
 SD: Tea Making
@@ -412,8 +516,8 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating affects Water.
 Pouring affects Cup.
 
-// ISO forms the grammar reads, used together (no false findings): a capitalised initial state (9.4.1 NOTE), and
-// multiplicity with ranges, parameters, expressions and a constraint (11.1, 11.2)
+// formy ISO, které gramatika čte, použité dohromady (žádné falešné nálezy)
+// stav s velkým písmenem na začátku věty (9.4.1, poznámka) a násobnost s rozsahem, parametrem a omezením (11.1, 11.2)
 == -
 Kettle can be ready or busy.
 Water can be cold or hot.
@@ -425,49 +529,49 @@ Brewing consumes 1 to 2 or 4 to 5 Leaves and k Spoons, where k <= 3.
 Brewing yields Tea.
 Pouring affects Cup.
 
-// OPCloud wording in the ISO profile: read, reported as I
+// znění OPCloudu v profilu ISO se přečte a hlásí jako informace
 == - | info=DIALECT
 Leaf can be dry or wet.
 Brewing consumes Leaf at state dry.
 Brewing yields Tea.
 
-// one agent sentence for several processes (Figure 47, N-061): read as one agent link per process,
-// reported as I in the ISO profile
+// jedna věta s agentem pro víc procesů (obrázek 47, N-061): jedna vazba pro každý proces
+// v profilu ISO jako informace
 == - | info=DIALECT | humans=Barista
 Barista handles Brewing and Pouring.
 Brewing affects Water.
 Pouring affects Cup.
 
-// ---------------------------------------------------------------- chapter 7
+// kapitola 7
 == OPM-7-009
 Brewing affects Water.
 Water affects Kettle.
 
-// a transforming link with a process at the object end: reported once, as OPM-7-009 (not OPM-9-001)
+// vazba transformující, která má místo objektu proces, hlásí se jednou jako OPM-7-009 (ne OPM-9-001)
 == OPM-7-009
 Brewing affects Water.
 Heating affects Brewing.
 
-// an enabling link with a process as the enabler: OPM-7-009 (not OPM-9-021)
+// vazba enabling, která má místo objektu proces: OPM-7-009 (ne OPM-9-021)
 == OPM-7-009
 Brewing affects Water.
 Heating affects Water.
 Brewing handles Heating.
 
-// an invocation to an object: OPM-7-009 (not OPM-9-087)
+// volání objektu místo procesu: OPM-7-009 (ne OPM-9-087)
 == OPM-7-009
 Brewing affects Water.
 Brewing invokes Water.
 
-// a property sentence with only the kind (A.4.4.2: every property is optional) declares the kind, it is not the
-// state "a process" of an object: no false kind conflict
+// věta o vlastnostech jen s druhem věci (A.4.4.2, vlastnosti jsou nepovinné) říká druh
+// není to stav "a process" objektu, žádný falešný konflikt druhů
 == -
 Brewing is a process.
 Leaf is an object.
 Brewing consumes Leaf.
 Brewing yields Tea.
 
-// the kind declared in a property sentence is a use of the thing: declared a process, used as an object
+// druh z věty o vlastnostech je použití věci: uvedená jako proces, použitá jako objekt
 == OPM-7-009, OPM-7-017
 Grinding is an informatical process.
 Brewing consumes Grinding.
@@ -488,8 +592,8 @@ Repairing occurs if duration of Brewing exceeds 0 min.
 Brewing is systemic.
 Brewing affects Water.
 
-// the primary essence is the essence of the majority of all things, a thing without a stated essence being
-// informatical (7.3.4, A.4.4.2): one physical thing among unstated ones states a non-default value
+// převažující podstata je ta, kterou má většina věcí, věc bez uvedené podstaty je informatical (7.3.4, A.4.4.2)
+// jedna fyzická věc mezi neuvedenými tak říká jinou než výchozí hodnotu
 == -
 Kettle is physical.
 Barista handles Brewing.
@@ -497,7 +601,7 @@ Brewing requires Kettle.
 Brewing affects Water.
 Brewing yields Tea Report.
 
-// ... and when most things are physical, "is physical" states the default
+// když je většina věcí fyzická, "is physical" říká výchozí hodnotu
 == OPM-7-017
 Kettle is physical.
 Water is physical.
@@ -505,12 +609,12 @@ Brewing is physical.
 Brewing requires Kettle.
 Brewing affects Water.
 
-// ---------------------------------------------------------------- chapter 8
+// kapitola 8
 == OPM-8-002
 Brewing requires Kettle.
 
-// a declared process refined by aggregation (14.2.2.5) has its links through its parts, for its input and
-// output (OPM-8-008, OPM-8-010) as for its transformation (OPM-8-002)
+// proces rozložený na části (14.2.2.5) má vazby přes ně
+// platí to pro vstup a výstup (OPM-8-008, OPM-8-010) i pro transformaci (OPM-8-002)
 == -
 Tea Making is a process.
 Tea Making consists of Heating and Brewing.
@@ -518,12 +622,12 @@ Heating affects Water.
 Brewing consumes Leaf.
 Brewing yields Tea.
 
-// a process only declared, without any link: reported once, by OPM-8-002 (not also OPM-8-008, OPM-8-010)
+// proces, který je jen uvedený a nemá žádnou vazbu, se hlásí jednou jako OPM-8-002 (ne i OPM-8-008, OPM-8-010)
 == OPM-8-002
 Brewing is a physical process.
 Kettle is a physical object.
 
-// a subprocess that transforms nothing: the link of the in-zoomed process in SD does not count for it
+// podproces, který nic netransformuje, vazba rozloženého procesu v SD se mu nepočítá
 == OPM-8-002
 OPL specification of Tea Making
 SD: Tea Making
@@ -535,7 +639,7 @@ Brewing zooms into Heating and Waiting, in that sequence.
 Heating affects Water.
 Barista handles Waiting.
 
-// ... but a link at the contour of the in-zoomed process (written in SD1) applies to each subprocess (14.2.2.4.1)
+// vazba na obrysu rozloženého procesu (napsaná v SD1) platí pro každý podproces (14.2.2.4.1)
 == -
 OPL specification of Tea Making
 SD: Tea Making
@@ -551,67 +655,104 @@ Barista handles Waiting.
 Brewing requires Kettle.
 Brewing affects Kettle.
 
-// links of one kind with other states are two links: a change and a plain effect of one object (8.1.2)
+// vazby jednoho druhu s různými stavy jsou dvě vazby: změna a obyčejný effect jednoho objektu (8.1.2)
 == OPM-8-004
 Water can be cold or hot.
 Heating changes Water from cold to hot.
 Heating affects Water.
 
-// two links of one kind at different states of the object are links of two object states (8.1.2, Figure 33)
+// dvě vazby jednoho druhu u různých stavů objektu (8.1.2, obrázek 33)
 == -
 Cup can be clean or dirty.
 Barista handles Serving.
 Serving consumes clean Cup and dirty Cup.
 Serving yields Tray.
 
-// ... but not when they share a state
+// se společným stavem už ne
 == OPM-8-004 | info=OPM-12-002
 Water can be cold, warm, or hot.
 Heating changes Water from cold to warm.
 Heating changes Water from warm to hot.
 
-// a process refined by aggregation transforms through its parts (14.2.2.5)
+// proces rozložený na části transformuje přes ně (14.2.2.5)
 == -
 Barista handles Tea Serving.
 Tea Serving consists of Brewing and Pouring.
 Brewing affects Water.
 Pouring affects Cup.
 
-// ... a part that transforms nothing does not help
+// část, která nic netransformuje, nepomůže
 == OPM-8-002
 Barista handles Tea Serving.
 Tea Serving consists of Waiting.
 Barista handles Waiting.
 
-// two links with different path labels belong to different execution paths (clause 13, Figure 43)
+// dvě vazby s různým jménem cesty patří do různých průběhů (kapitola 13, obrázek 43)
 == -
 Water can be cold, warm, or hot.
 Following path gentle, Heating changes Water from cold to warm.
 Following path strong, Heating changes Water from warm to hot.
 
-// ... a labelled and an unlabelled link of one object and process are still two links
+// vazba s cestou a vazba bez cesty jednoho objektu a procesu jsou pořád dvě vazby
 == OPM-8-004
 Water can be cold, warm, or hot.
 Following path gentle, Heating changes Water from cold to warm.
 Following path gentle, Heating requires Kettle.
 Heating requires Water.
 
+// silnější vazba je v textu první nebo druhá, na pořadí nezáleží
+== OPM-8-004
+Brewing yields Tea.
+Brewing requires Tea.
+
+== OPM-8-004
+Brewing requires Leaf.
+Brewing consumes Leaf.
+
+== OPM-8-004
+Brewing affects Water.
+Barista handles Brewing.
+Brewing requires Barista.
+
+== OPM-8-004
+Brewing affects Water.
+Brewing requires Barista.
+Barista handles Brewing.
+
+// vazby jednoho vějíře jsou zvlášť schválně
+== -
+Tea can be weak.
+Barista handles Brewing.
+Brewing yields weak Tea with probability 0,1 or Tea with probability 0,9.
+
 == OPM-8-008
 Brewing yields Tea.
 
-// an in-zoomed process is checked through its subprocesses (8.2.2): no subprocess has an input
+// rozložený proces se kontroluje přes podprocesy (8.2.2), žádný nemá vstup
 == OPM-8-008
 Brewing zooms into Steeping and Pouring, in that sequence.
 Steeping yields Infusion.
 Pouring yields Tea.
 
-// ... or no subprocess has an output
+// jediná část
+== -
+Tea Serving is a process.
+Tea Serving consists of Brewing.
+Brewing affects Water.
+
+// proces rozložený na části má vstup i výstup jen u jedné z nich
+== -
+Tea Serving consists of Brewing and Pouring.
+Brewing affects Water.
+Pouring affects Cup.
+
+// žádný podproces nemá výstup
 == OPM-8-010
 Clearing zooms into Emptying and Discarding, in that sequence.
 Emptying consumes Cold Tea.
 Discarding consumes Leaf.
 
-// ... one subprocess with an input and one with an output are enough; so is a link at the in-zoomed process
+// stačí jeden podproces se vstupem a jeden s výstupem, nebo vazba rozloženého procesu
 == -
 Brewing zooms into Steeping and Pouring, in that sequence.
 Steeping consumes Leaf.
@@ -624,7 +765,7 @@ Placing yields Used Tray.
 == OPM-8-010
 Brewing consumes Leaf.
 
-// ---------------------------------------------------------------- chapter 9
+// kapitola 9
 == OPM-9-028 | humans=Barista
 Kettle handles Brewing.
 Brewing affects Water.
@@ -637,7 +778,7 @@ Brewing affects Water.
 Water can be cold or hot.
 Brewing changes Water from cold to warm.
 
-// alternative states (A.4.5.2.5) are states of the object too: "warm" is not declared
+// alternativní stavy (A.4.5.2.5) jsou taky stavy objektu, "warm" uvedený není
 == OPM-9-036
 Water can be cold or hot.
 Brewing changes Water from cold to exactly one of hot or warm.
@@ -646,7 +787,7 @@ Brewing changes Water from cold to exactly one of hot or warm.
 Water can be cold or hot.
 Brewing changes Water to hot or warm.
 
-// a state marked initial, final or default is one of the states of its object (7.3.5.1)
+// stav označený initial, final nebo default je jeden ze stavů objektu (7.3.5.1)
 == OPM-9-036
 Water can be cold or hot.
 State warm of Water is initial.
@@ -662,7 +803,7 @@ Brewing yields fresh Tea.
 Water can be cold or hot.
 Brewing changes Water from hot to hot.
 
-// the minimal duration of a process exceeds the maximal one (9.5.4.1, implicit): W
+// nejkratší doba procesu je delší než nejdelší (9.5.4.1, plyne z textu): varování
 == OPM-9-170
 Brewing affects Water.
 Alarming occurs if duration of Brewing exceeds 2 min.
@@ -670,7 +811,7 @@ Alarming yields Alert.
 Rechecking occurs if duration of Brewing falls short of 5 min.
 Rechecking affects Water.
 
-// ... different units are not compared, and a minimum below the maximum is fine
+// různé jednotky se neporovnávají a kratší minimum je v pořádku
 == -
 Brewing affects Water.
 Steeping affects Leaf.
@@ -683,18 +824,18 @@ Stirring affects Leaf.
 Straining occurs if duration of Steeping exceeds 5 min.
 Straining affects Leaf.
 
-// ---------------------------------------------------------------- chapter 10
+// kapitola 10
 == OPM-10-001
 Brewing affects Water.
 Brewing consists of Water.
 
-// a tag that names a procedural link ("triggers"): the hint gives the event sentence (hint_event)
+// tag, který jmenuje procedurální vazbu ("triggers"), rada nabídne větu s událostí (hint_event)
 == OPM-10-001
 Order triggers Charging.
 Charging consumes Order.
 Charging yields Receipt.
 
-// ... "changes" without "from ... to" (hint_effect), a passive "is handled by" (hint_agent)
+// "changes" bez "from ... to" (hint_effect) a trpné "is handled by" (hint_agent)
 == OPM-10-001
 Order is an object.
 Charging changes Order.
@@ -708,22 +849,38 @@ Charging consumes Card.
 Charging yields Receipt.
 Packing affects Box.
 
-// the attribute (listed before "as well as") is the process "Heating of Kettle"
+// atribut (uvedený před "as well as") je proces "Heating of Kettle"
 == OPM-10-037
+Kettle exhibits Capacity and Heating.
+Capacity of Kettle can be small or large.
+Heating of Kettle affects Water.
+
+// jeden seznam: objekt může mít jen operaci a proces jen atribut (10.3.3.2)
+== -
 Kettle exhibits Heating.
+Heating of Kettle affects Water.
+
+== -
+Heating exhibits Duration.
+Heating affects Water.
+Duration of Heating can be short or long.
+
+== -
+Kettle exhibits Capacity, as well as Heating.
+Capacity of Kettle can be small or large.
 Heating of Kettle affects Water.
 
 == OPM-10-050
 Temperature of Water can be cold or hot.
 Heating changes Temperature of Water from cold to hot.
 
-// "Kettle exhibits Capacity of Kettle." is the form of Figure C.2 (N-063): read as "Kettle exhibits Capacity."
+// "Kettle exhibits Capacity of Kettle." je forma z obrázku C.2 (N-063), čte se jako "Kettle exhibits Capacity."
 == - | info=DIALECT
 Kettle exhibits Capacity of Kettle.
 Capacity of Kettle can be small or large.
 Filling changes Capacity of Kettle from small to large.
 
-// ... but with another owner after "of" the attribute has no exhibitor (and the owner becomes a feature of it)
+// jiný nositel za "of": atribut nositele nemá a z nositele by se stala jeho vlastnost
 == OPM-10-050
 Water exhibits Temperature.
 Kettle exhibits Temperature of Water.
@@ -735,7 +892,16 @@ Capacity of Kettle ranges from 1 to 2.
 Office Kettle is an instance of Kettle.
 Capacity of Office Kettle is 3.
 
-// a specialization uses the values its general declares for the attribute (10.3.4.2 NOTE): no OPM-9-036
+// krajní hodnoty do rozsahu patří
+== -
+Kettle exhibits Capacity.
+Capacity of Kettle ranges from 1 to 2.
+Office Kettle is an instance of Kettle.
+Home Kettle is an instance of Kettle.
+Capacity of Office Kettle is 1.
+Capacity of Home Kettle is 2.
+
+// specializace používá hodnoty, které uvádí její obecná věc (10.3.4.2, poznámka), žádné OPM-9-036
 == -
 Kettle exhibits Color.
 Color of Kettle can be red or blue.
@@ -744,8 +910,20 @@ Blue Kettle is a Kettle.
 Red Kettle exhibits red Color.
 Color of Blue Kettle is blue.
 
-// "Attribute of X is v." uses a value when X inherits the possible values from its class or its general
-// (10.3.5.1, 10.3.4.3)
+// totéž u specializací z přílohy A ("can be either", "can be one of")
+== -
+Kettle exhibits Color.
+Color of Kettle can be red or blue.
+Kettle can be either Office Kettle or Travel Kettle.
+Color of Office Kettle is red.
+
+== OPM-9-036
+Kettle exhibits Color.
+Color of Kettle can be red or blue.
+Kettle can be one of Office Kettle, Travel Kettle, or Camping Kettle.
+Color of Travel Kettle is green.
+
+// "Attribute of X is v." používá hodnotu, když X dědí možné hodnoty od třídy nebo obecné věci (10.3.5.1, 10.3.4.3)
 == OPM-9-036
 Kettle exhibits Color.
 Color of Kettle can be red or blue.
@@ -758,7 +936,7 @@ Color of Kettle can be red or blue.
 Travel Kettle is a Kettle.
 Color of Travel Kettle is green.
 
-// ... without such a class or general the sentence declares the value (11.3)
+// bez takové třídy nebo obecné věci věta hodnotu uvádí (11.3)
 == -
 Kettle exhibits Color.
 Color of Kettle is green.
@@ -776,8 +954,8 @@ Kettle exhibits Capacity.
 Capacity of Kettle is 1.
 Capacity of Kettle is 2.
 
-// ---------------------------------------------------------------- chapter 11
-// the lower bound of a multiplicity range exceeds the upper one (11.1, implicit): W
+// kapitola 11
+// dolní mez násobnosti je větší než horní (11.1, plyne z textu): varování
 == OPM-11-023
 Brewing consumes 5 to 3 Leaves.
 Brewing yields Tea.
@@ -786,7 +964,7 @@ Brewing yields Tea.
 Brewing consumes 1 to 2 or 4 to 5 Leaves.
 Brewing yields k to 3 Cups.
 
-// ---------------------------------------------------------------- chapters 12, 13
+// kapitoly 12, 13
 == OPM-12-022
 Brewing consumes Leaf.
 Brewing yields Tea with probability 0,7 or Coffee.
@@ -799,7 +977,11 @@ Brewing yields Tea with probability 0,7 or Coffee with probability 0,2.
 Following path green, Brewing consumes Green Leaf.
 Brewing yields Tea.
 
-// ---------------------------------------------------------------- chapter 14
+== -
+Following path green, Brewing consumes Green Leaf.
+Following path green, Brewing yields Green Tea.
+
+// kapitola 14
 == OPM-14-020
 Kettle unfolds into Lid.
 Lid unfolds into Kettle.
@@ -825,7 +1007,7 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating affects Water.
 Cup initiates Pouring, which affects Cup.
 
-// an invocation is an event too (9.5.2.5.1): from outside it must not start a subprocess
+// volání je taky událost (9.5.2.5.1), zvenku nesmí spustit podproces
 == OPM-14-054
 OPL specification of Tea Making
 SD: Tea Making
@@ -839,7 +1021,27 @@ Guest Arriving is environmental.
 Guest Arriving affects Door.
 Guest Arriving invokes Pouring.
 
-// ... an invocation between the subprocesses stays inside
+// objekt vytvořený uvnitř rozkladu podproces spustit smí, stejně tak sám rozložený proces
+== -
+Brewing affects Water.
+Brewing zooms into Heating and Pouring, in that sequence, as well as Steam.
+Heating affects Water.
+Steam initiates Pouring, which affects Steam.
+
+== -
+Brewing affects Water.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating affects Water.
+Pouring affects Cup.
+Brewing invokes Heating.
+
+== -
+Cooking requires Kettle.
+Cooking yields Soup.
+Kettle zooms into Lid and Heating, in that sequence.
+Lid initiates Heating, which affects Lid.
+
+// volání mezi podprocesy zůstává uvnitř
 == -
 OPL specification of Tea Making
 SD: Tea Making
@@ -862,7 +1064,67 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Brewing changes Water from cold to hot.
 Pouring affects Cup.
 
-// the subprocesses consume Leaf, so in SD the link is consumption, not effect
+// rozdělená změna (14.2.2.4.2) ve špatném pořadí
+== OPM-14-055
+Water can be cold or hot.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating changes Water to hot.
+Pouring changes Water from cold.
+
+== -
+Water can be cold or hot.
+Brewing zooms into Pouring and Heating, in that sequence.
+Pouring changes Water from cold.
+Heating changes Water to hot.
+
+// druhý podproces bere objekt ze stavu, do kterého ho první převedl
+== -
+Water can be cold or hot.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating changes Water to hot.
+Pouring changes Water from hot.
+
+== -
+Water can be cold, warm, or hot.
+Brewing zooms into Heating, Boiling, and Pouring, in that sequence.
+Heating changes Water from cold to warm.
+Boiling changes Water from warm to hot.
+Pouring changes Water from hot.
+
+== -
+Water can be cold, hot, or poured.
+Brewing zooms into Filling, Heating, and Pouring, in that sequence.
+Filling changes Water to cold.
+Heating changes Water from cold to hot.
+Pouring changes Water from hot to poured.
+
+// souběžné podprocesy nemají pořadí
+== -
+Water can be cold or hot.
+Brewing zooms into parallel Heating and Stirring.
+Heating changes Water to hot.
+Stirring changes Water from cold.
+
+// podproces ve dvou rozkladech má v každém jiné pořadí
+== -
+Water can be cold or hot.
+Brewing zooms into Pouring and Heating, in that sequence.
+Rinsing zooms into Soaping, Wiping, and Pouring, in that sequence.
+Pouring changes Water from cold.
+Heating changes Water to hot.
+Soaping affects Cup.
+Wiping affects Cup.
+
+== -
+Water can be cold or hot.
+Brewing zooms into Filling, Pouring, and Heating, in that sequence.
+Rinsing zooms into Heating and Wiping, in that sequence.
+Filling affects Kettle.
+Pouring changes Water from cold.
+Heating changes Water to hot.
+Wiping affects Cup.
+
+// podprocesy Leaf spotřebují, vazba v SD je tedy consumption, ne effect
 == OPM-14-086
 OPL specification of Tea Making
 SD: Tea Making
@@ -873,7 +1135,31 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating consumes Leaf.
 Pouring yields Tea.
 
-// Table 27: consumed by the first subprocess and created again by the second = effect in SD
+// 14.2.4.1.2: spotřeba a znovu vytvoření uvnitř je v SD effect, i když je vazba v SD s podmínkou
+== OPM-14-086
+OPL specification of Tea Making
+SD: Tea Making
+Brewing occurs if Leaf exists, in which case Leaf is consumed, otherwise Brewing is skipped.
+Brewing affects Water.
+SD1: Brewing in-zoomed
+SD is refined by in-zooming Brewing in SD1.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating consumes Leaf.
+Pouring yields Leaf.
+Pouring affects Water.
+
+== OPM-14-086
+OPL specification of Tea Making
+SD: Tea Making
+Brewing occurs if Leaf exists, in which case Brewing affects Leaf, otherwise Brewing is skipped.
+Brewing affects Water.
+SD1: Brewing in-zoomed
+SD is refined by in-zooming Brewing in SD1.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating consumes Leaf.
+Pouring affects Water.
+
+// tabulka 27: první podproces spotřebuje a druhý znovu vytvoří = effect v SD
 == - | covers=OPM-14-076,OPM-14-077
 OPL specification of Tea Making
 SD: Tea Making
@@ -884,7 +1170,7 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating consumes Leaf.
 Pouring yields Leaf.
 
-// NOTE 2 of 14.2.2.4.3 (N-050): an instrument that the subprocesses change and return stays an instrument in SD
+// 14.2.2.4.3, poznámka 2 (N-050): instrument, který podprocesy změní a vrátí, zůstává v SD instrument
 == -
 OPL specification of Cup Cleaning
 SD: Cup Cleaning
@@ -898,7 +1184,7 @@ Loading changes Machine from empty to loaded.
 Rinsing changes Machine from loaded to empty.
 Rinsing affects Cup.
 
-// 14.2.4.1.3: the subprocesses use Kettle only under a condition, so the link in SD is a condition link too
+// 14.2.4.1.3: podprocesy používají Kettle jen s podmínkou, vazba v SD je taky s podmínkou
 == OPM-14-091
 OPL specification of Tea Making
 SD: Tea Making
@@ -912,7 +1198,7 @@ Pouring occurs if Kettle exists, else Pouring is skipped.
 Heating affects Water.
 Pouring affects Water.
 
-// ... and the other way round: a condition link in SD, a plain link inside
+// obráceně: v SD vazba s podmínkou, uvnitř obyčejná
 == OPM-14-091
 OPL specification of Tea Making
 SD: Tea Making
@@ -925,7 +1211,7 @@ Heating requires Kettle.
 Heating affects Water.
 Pouring affects Water.
 
-// condition in SD and only conditions inside: the strongest modifier is kept, no finding
+// v SD podmínka a uvnitř taky jen podmínky, žádný nález
 == -
 OPL specification of Tea Making
 SD: Tea Making
@@ -947,7 +1233,25 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating affects Water.
 Pouring affects Cup.
 
-// the OPD tree (14.2.2.6.1.1, 14.2.2.6.1.4): the refined process is not in the parent OPD
+// SD1 má dvě nadřazená OPD
+== OPM-14-062
+OPL specification of Tea Making
+SD: Tea Making
+Brewing affects Water.
+SD1: Brewing in-zoomed
+SD is refined by in-zooming Brewing in SD1.
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating affects Water.
+Pouring affects Cup.
+SD2: Heating in-zoomed
+SD1 is refined by in-zooming Heating in SD2.
+Heating zooms into Warming and Boiling, in that sequence.
+Warming affects Water.
+Boiling affects Water.
+Brewing affects Water.
+SD2 is refined by in-zooming Brewing in SD1.
+
+// strom OPD (14.2.2.6.1.1, 14.2.2.6.1.4): rozložený proces v nadřazeném OPD není
 == OPM-14-094
 OPL specification of Tea Making
 SD: Tea Making
@@ -958,7 +1262,7 @@ Serving zooms into Pouring and Carrying, in that sequence.
 Pouring affects Cup.
 Carrying affects Cup.
 
-// ... the parent OPD that the refinement sentence names is not a paragraph of the text (reported at the sentence)
+// nadřazené OPD z věty o rozkladu nemá v textu odstavec (hlásí se u věty)
 == OPM-14-094
 OPL specification of Tea Making
 SD: Tea Making
@@ -969,7 +1273,7 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating affects Water.
 Pouring affects Cup.
 
-// ... the refinement sentence names another process than the paragraph in-zooms
+// věta o rozkladu jmenuje jiný proces, než se v odstavci rozkládá
 == OPM-14-069
 OPL specification of Tea Making
 SD: Tea Making
@@ -980,7 +1284,7 @@ Serving zooms into Pouring and Carrying, in that sequence.
 Pouring affects Cup.
 Carrying affects Cup.
 
-// ... two OPDs refine each other: no path to the root SD
+// dvě OPD jsou navzájem svým rozkladem, k SD se od nich nedá dojít
 == OPM-14-061
 OPL specification of Tea Making
 SD: Tea Making
@@ -1014,8 +1318,8 @@ Serving affects Cup.
 Brewing consumes Leaf.
 Brewing yields Leaf.
 
-// facts of two OPDs about one object and one process (14.2.3, 9.2.1): consumed in SD, an
-// unchanged instrument at the contour in SD1
+// fakta o jednom objektu a procesu ze dvou OPD (14.2.3, 9.2.1)
+// v SD se spotřebuje, na obrysu v SD1 je to instrument, který se nemění
 == OPM-14-081
 OPL specification of Tea Making
 SD: Tea Making
@@ -1028,7 +1332,7 @@ Brewing requires Leaf.
 Steeping affects Water.
 Pouring yields Tea.
 
-// a link of the in-zoomed process stated in SD has no counterpart in SD1 (14.2.2.4.1): W
+// vazba rozloženého procesu ze SD nemá v SD1 protějšek (14.2.2.4.1): varování
 == OPM-14-050
 OPL specification of Tea Making
 SD: Tea Making
@@ -1040,7 +1344,7 @@ Brewing zooms into Heating and Pouring, in that sequence.
 Heating affects Water.
 Pouring affects Water.
 
-// ... a feature of the object counts (as in Table 26 of the norm: the object in SD, its attribute in SD1)
+// vlastnost objektu stačí (tabulka 26 normy: v SD objekt, v SD1 jeho atribut)
 == -
 OPL specification of Cup Cleaning
 SD: Cup Cleaning
@@ -1059,6 +1363,48 @@ Heating consumes Leaf.
 Pouring consumes Leaf.
 Pouring yields Tea.
 
+// souběžné podprocesy nemají pořadí
+== -
+Brewing zooms into parallel Heating and Stirring.
+Heating consumes Leaf.
+Stirring affects Leaf.
+
+// spotřeba s podmínkou nastat nemusí
+== -
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating occurs if Leaf exists, in which case Leaf is consumed, otherwise Heating is skipped.
+Pouring consumes Leaf.
+Pouring yields Tea.
+
+== -
+Brewing zooms into Heating and Pouring, in that sequence.
+Heating consumes Leaf.
+Pouring occurs if Leaf exists, in which case Leaf is consumed, otherwise Pouring is skipped.
+Pouring yields Tea.
+
+// jeden proces v rozkladu dvakrát není vazba sama po sobě
+== -
+Brewing zooms into Heating, Pouring, and Heating, in that sequence.
+Heating yields Steam.
+Pouring affects Cup.
+
+// podproces ve dvou rozkladech má v každém jiné pořadí
+== -
+Brewing zooms into Stirring and Pouring, in that sequence.
+Rinsing zooms into Soaping, Wiping, and Stirring, in that sequence.
+Stirring affects Leaf.
+Pouring consumes Leaf.
+Soaping affects Cup.
+Wiping affects Cup.
+
+== -
+Brewing zooms into Heating, Stirring, and Pouring, in that sequence.
+Rinsing zooms into Pouring and Wiping, in that sequence.
+Heating affects Water.
+Stirring affects Leaf.
+Pouring consumes Leaf.
+Wiping affects Cup.
+
 == OPM-14-093
 Brewing zooms into Heating and Pouring, in that sequence.
 Brewing zooms into Boiling and Serving, in that sequence.
@@ -1067,7 +1413,7 @@ Pouring affects Cup.
 Boiling affects Water.
 Serving affects Cup.
 
-// ---------------------------------------------------------------- Annex B (W)
+// příloha B (varování)
 == OPM-B-002
 OPL specification of Tea Making
 SD: Tea Making
@@ -1082,25 +1428,30 @@ Teapot consists of Lid.
 == OPM-B-007
 Brew affects Water.
 
-// B.6.4: the state is named with the gerund of the process that changes it
+// B.6.4: stav je pojmenovaný jako činnost procesu, který ho mění
 == OPM-B-008
 Water can be cold or heating.
 Heating changes Water from cold to heating.
 
-// an -ing adjective that names no process describes a situation: no finding
+// slovo ze jména procesu, které nekončí na -ing, je obyčejný stav
+== -
+Water can be cold or hot.
+Hot Brewing changes Water from cold to hot.
+
+// přídavné jméno na -ing, které není jméno procesu, popisuje situaci, žádný nález
 == -
 Water can be cold or boiling.
 Heating changes Water from cold to boiling.
 
-// ---------------------------------------------------------------- OPCloud profile
+// profil OPCloud
 == OPC-001 | profile=opcloud
 Water can be cold, warm, or hot.
 State warm of Water is final.
 State hot of Water is final.
 Heating changes Water from cold to hot.
 
-// the OPCloud sentence "State s is initial." marks a state of the object of the preceding state sentence;
-// without one it marks nothing: W
+// věta OPCloudu "State s is initial." patří k objektu z předchozí věty se stavy
+// bez ní neoznačuje nic: varování
 == OPC-003 | profile=opcloud
 State hot is initial.
 Water can be cold or hot.

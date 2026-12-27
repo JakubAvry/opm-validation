@@ -1,10 +1,11 @@
-"""Settings in one place: namespaces (placeholders) and file locations."""
+"""Jmenné prostory (zástupné) a cesty"""
+
 from pathlib import Path
 
-OPM_NS = "https://example.org/opm#"        # ontology and shapes
-MODEL_NS = "https://example.org/model/"    # things, states and links of one model
-DOMAIN_NS = "https://example.org/opm/domain/"  # shapes of a domain rule set: DOMAIN_NS + <name of the set> + "#"
+OPM_NS = "https://example.org/opm#"     # ontologie a tvary normy
+MODEL_NS = "https://example.org/model/"     # věci, stavy a vazby jednoho modelu
+DOMAIN_NS = "https://example.org/opm/domain/"       # tvary doménové sady (+ jméno sady a #)
 
 HERE = Path(__file__).resolve().parent
 ONTOLOGY = HERE / "ontologie.ttl"
-DOMAINS = HERE.parent / "domeny"           # domain rule sets offered by the web page; DOMAINS / "local" = the user's
+DOMAINS = HERE.parent / "domeny"        # sady nabízené na webu, v podsložce local vlastní sady uživatele

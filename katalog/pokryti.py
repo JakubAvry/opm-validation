@@ -1,128 +1,163 @@
-"""Pokrytí normy katalogem: každé „shall“ a „should“ ISO 19450 má v katalogu záznam.
+"""Pokrytí normy katalogem: každé "shall" a "should" z ISO 19450 má v katalogu záznam
 
-Text normy po stranách (iso/sNNN.txt) není součástí repozitáře; vytvoří ho katalog/iso_text.py, jinou cestu dá
---iso nebo OPM_ISO_PAGES. Bez něj skript kontrolu přeskočí (kód 0).
+Text normy po stranách (iso/sNNN.txt) v repozitáři není, vytvoří ho iso_text.py
+Jinou složku určí --iso nebo proměnná OPM_ISO_PAGES, bez textu se kontrola přeskočí
 
-  python katalog/pokryti.py [9.1]   články začínající 9.1, bez argumentu celá norma
+Použití:
+python katalog/pokryti.py [9.1] [--iso složka]      články začínající 9.1, bez čísla souhrn celé normy
 """
-from __future__ import annotations
 
+from __future__ import annotations
+import argparse
 import os
 import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
-
 import yaml
 
 HERE = Path(__file__).resolve().parent
-# text of the norm, not in the repository: OPM_ISO_PAGES, else the folder iso/ (in .gitignore)
-ISO_PAGES = (Path(os.environ["OPM_ISO_PAGES"]) if os.environ.get("OPM_ISO_PAGES")
-             else HERE.parent / "iso")
-FIRST_PAGE = 7          # strana PDF s článkem 1 (předtím obsah a předmluva)
+ISO_PAGES = Path(os.environ.get("OPM_ISO_PAGES") or HERE.parent / "iso")
+FIRST_PAGE = 7      # strana s článkem 1, předtím je obsah a předmluva
 HEADING = re.compile(r"^\s*(\d+(?:\.\d+)*)\s+([A-Z][A-Za-z].*)$")
-ANNEX = re.compile(r"^\s*Annex ([A-D])\s*$")      # nadpis přílohy stojí na řádce sám (odkazy v textu ne)
-WORD = {"shall": re.compile(r"\bshall\b", re.I), "should": re.compile(r"\bshould\b", re.I)}
+ANNEX = re.compile(r"^\s*Annex ([A-D])\s*$")
+WORDS = {"shall": re.compile(r"\bshall\b", re.I), "should": re.compile(r"\bshould\b", re.I)}
 CATEGORY = {1: "syntax", 2: "structure/semantics", 3: "OPD graphics", 4: "runtime", 5: "definition"}
 
 
-def _key(clause: str) -> tuple:
-    return tuple(int(x) for x in clause.split("."))
+# text normy
+
+def numbers(clause: str) -> tuple:
+    return tuple(int(part) for part in clause.split("."))
 
 
-def _accept(new: str, cur: str | None) -> bool:
-    """Nadpis článku jen tehdy, když navazuje na předchozí (vyřadí čísla v obrázcích a tabulkách)."""
-    if cur is None:
+def follows(new: str, current: str | None) -> bool:
+    """Je to nadpis dalšího článku? (čísla v obrázcích a tabulkách nenavazují)"""
+    if current is None:
         return new == "1"
-    if not cur[0].isdigit():
-        return False                       # za přílohami už žádné číslované články
-    n, c = _key(new), _key(cur)
-    if n <= c:
+    if not current[0].isdigit():        # za přílohami už číslované články nejsou
         return False
-    if len(n) == 1:
-        return n[0] == c[0] + 1
-    parent = n[:-1]
-    # další článek na téže úrovni, první podčlánek, nebo návrat na vyšší úroveň
-    return (parent == c[:len(parent)] and n[-1] == (c[len(parent)] + 1 if len(c) > len(parent) else 1)) \
-        or (len(n) <= len(c) and n[:-1] == c[:len(n) - 1] and n[-1] == c[len(n) - 1] + 1)
+    new, current = numbers(new), numbers(current)
+    if new == (*current, 1):        # první podčlánek
+        return True
+    level = len(new)        # další článek na stejné nebo vyšší úrovni
+    return level <= len(current) and new == (*current[:level - 1], current[level - 1] + 1)
 
 
-def iso_counts(pages: Path) -> dict[str, Counter]:
-    counts: dict[str, Counter] = defaultdict(Counter)
-    cur = None
-    for f in sorted(pages.glob("s*.txt")):
-        if int(f.stem[1:]) < FIRST_PAGE:
+def clause_lines(pages: Path):
+    """Řádky normy i s článkem, do kterého patří (článek, soubor, řádek)"""
+    current = None
+    for file in sorted(pages.glob("s*.txt")):
+        if int(file.stem.removeprefix("s")) < FIRST_PAGE:
             continue
-        for line in f.read_text(encoding="utf-8").splitlines():
-            m, a = HEADING.match(line), ANNEX.match(line)
-            if a:
-                cur = a.group(1)
-            elif m and _accept(m.group(1), cur):
-                cur = m.group(1)
-            if cur is None:
-                continue
-            for w, rx in WORD.items():
-                counts[cur][w] += len(rx.findall(line))
+        for line in file.read_text(encoding="utf-8").splitlines():
+            annex = ANNEX.match(line)
+            heading = HEADING.match(line)
+            if annex:
+                current = annex.group(1)
+            elif heading and follows(heading.group(1), current):
+                current = heading.group(1)
+            if current is not None:
+                yield current, file.name, line
+
+
+# počty
+
+def count_norm(pages: Path) -> dict[str, Counter]:
+    """Článek -> počet shall a should v normě"""
+    counts = defaultdict(Counter)
+    for clause, _, line in clause_lines(pages):
+        for word, pattern in WORDS.items():
+            counts[clause][word] += len(pattern.findall(line))
     return counts
 
 
-def main(argv: list[str]) -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
-    pages = Path(argv[argv.index("--iso") + 1]) if "--iso" in argv else ISO_PAGES
-    if not pages.is_dir() or not any(pages.glob("s*.txt")):
-        print(f"Text normy ISO 19450 není k dispozici ({pages}): kontrola pokrytí se přeskakuje. "
-              "Cestu k textu po stranách zadej volbou --iso nebo proměnnou OPM_ISO_PAGES.")
-        return 0
-    args = [a for i, a in enumerate(argv) if not a.startswith("--") and (i == 0 or argv[i - 1] != "--iso")]
-    prefix = args[0] if args else ""
-    cat = yaml.safe_load((HERE / "pravidla.yaml").read_text(encoding="utf-8"))
-    iso = iso_counts(pages)
-    covered: dict[str, Counter] = defaultdict(Counter)
-    for r in cat["rules"]:
-        if str(r["iso"]) != "-":                # pravidla OPCloudu nemají článek normy
-            covered[str(r["iso"])][r["strength"]] += r.get("covers", 1)
+def count_catalogue(rules: list[dict]) -> dict[str, Counter]:
+    """Článek -> kolik jich pokrývají záznamy katalogu"""
+    counts = defaultdict(Counter)
+    for rule in rules:
+        if str(rule["iso"]) != "-":     # pravidla OPCloudu článek nemají
+            counts[str(rule["iso"])][rule["strength"]] += rule.get("covers", 1)
+    return counts
 
-    def inside(c: str) -> bool:
-        return not prefix or c == prefix or c.startswith(prefix + ".")
 
-    clauses = sorted({c for c in iso if inside(c)} | {c for c in covered if inside(c)},
-                     key=lambda c: (not c[0].isdigit(), _key(c) if c[0].isdigit() else (ord(c[0]),)))
-    if not prefix:
-        tot_iso = sum(iso[c]["shall"] for c in clauses)
-        done = [c for c in clauses if iso[c]["shall"] and covered[c]["shall"] == iso[c]["shall"]]
-        print(f"Norma: {tot_iso} × shall, {sum(iso[c]['should'] for c in clauses)} × should v {len(clauses)} článcích.")
-        print(f"Pokryto v katalogu: {sum(covered[c]['shall'] for c in clauses)} × shall; "
-              f"úplně hotových článků se shall {len(done)} z {sum(1 for c in clauses if iso[c]['shall'])}.")
-        return 0
-    print(f"| článek | shall v ISO | v katalogu | should v ISO | v katalogu | stav |")
+def clause_order(clause: str) -> tuple:
+    """Číslované články a za nimi přílohy"""
+    return (0, numbers(clause)) if clause[0].isdigit() else (1, clause)
+
+
+def print_summary(norm: dict, catalogue: dict, clauses: list[str]) -> None:
+    with_shall = [clause for clause in clauses if norm[clause]["shall"]]
+    done = [clause for clause in with_shall if catalogue[clause]["shall"] == norm[clause]["shall"]]
+    shall = sum(norm[clause]["shall"] for clause in clauses)
+    should = sum(norm[clause]["should"] for clause in clauses)
+    covered = sum(catalogue[clause]["shall"] for clause in clauses)
+    print(f"norm: {shall} shall, {should} should in {len(clauses)} clauses")
+    print(f"catalogue: {covered} shall, clauses with every shall covered {len(done)} of {len(with_shall)}")
+
+
+def print_clauses(norm: dict, catalogue: dict, clauses: list[str]) -> bool:
+    """Tabulka po článcích (True = všechny sedí)"""
+    print("| clause | shall in ISO | in the catalogue | should in ISO | in the catalogue | state |")
     print("|---|---|---|---|---|---|")
-    ok = True
-    for c in clauses:
-        i, k = iso[c], covered[c]
-        state = "ok" if (i["shall"], i["should"]) == (k["shall"], k["should"]) else "CHYBÍ" \
-            if k["shall"] + k["should"] < i["shall"] + i["should"] else "NAVÍC"
-        ok &= state == "ok"
-        print(f"| {c} | {i['shall']} | {k['shall']} | {i['should']} | {k['should']} | {state} |")
-    rules = [r for r in cat["rules"] if inside(str(r["iso"]))]
-    print()
-    print(f"Záznamů {len(rules)}. Podle kategorie: "
-          + ", ".join(f"{n} {CATEGORY[c]}" for c, n in sorted(Counter(r["category"] for r in rules).items())))
-    by = Counter(r["check"]["by"] for r in rules)
-    core = sum(1 for r in rules if r["check"]["by"] == "shacl" and r["check"].get("core"))
-    print(f"Kontrola: gramatika {by['grammar']}, SHACL {by['shacl']} (z toho jádro {core}), nic {by['none']}.")
-    # záznam se sdíleným tvarem jen odkazuje na tvar jiného záznamu ("Shared shape of …")
-    shapes = [r["id"] for r in rules if r["check"]["by"] == "shacl"
-              and not str(r["check"].get("plan", "")).startswith("Shared")]
-    blind = sum(1 for r in rules if r["category"] == 2 and r["check"]["by"] == "none")
-    needs = [r["id"] for r in rules if r["check"].get("needs")]
-    print(f"Různých tvarů SHACL {len(shapes)} ({', '.join(shapes)}); statických, ale z OPL nekontrolovatelných "
-          f"{blind}; kontrolovatelných jen s údajem mimo OPL {len(needs)} ({', '.join(needs) or '-'}).")
-    implicit = [r["id"] for r in rules if r["strength"] == "implicit"]
-    if implicit:
-        print(f"Požadavků bez „shall“ (mimo počet): {len(implicit)} ({', '.join(implicit)}).")
-    print(f"Nálezů v normě v katalogu celkem {len(cat.get('findings', []))}.")
-    return 0 if ok else 1
+    all_ok = True
+    for clause in clauses:
+        iso, own = norm[clause], catalogue[clause]
+        state = "ok"
+        if (iso["shall"], iso["should"]) != (own["shall"], own["should"]):
+            missing = own["shall"] + own["should"] < iso["shall"] + iso["should"]
+            state = "MISSING" if missing else "EXTRA"
+            all_ok = False
+        print(f"| {clause} | {iso['shall']} | {own['shall']} | {iso['should']} | {own['should']} | {state} |")
+    return all_ok
+
+
+def print_rules(rules: list[dict], findings: int) -> None:
+    """Kolik záznamů je v jaké kategorii a co je kontroluje"""
+    categories = Counter(rule["category"] for rule in rules)
+    named = ", ".join(f"{number} {CATEGORY[category]}" for category, number in sorted(categories.items()))
+    print(f"\nrecords {len(rules)}: {named}")
+    checked = Counter(rule["check"]["by"] for rule in rules)
+    shacl = [rule for rule in rules if rule["check"]["by"] == "shacl"]
+    core = sum(bool(rule["check"].get("core")) for rule in shacl)
+    print(f"checked by: grammar {checked['grammar']}, SHACL {checked['shacl']} (SHACL Core {core}), "
+          f"none {checked['none']}")
+    shapes = [rule["id"] for rule in shacl if not str(rule["check"].get("plan", "")).startswith("Shared")]
+    print(f"SHACL shapes {len(shapes)}: {', '.join(shapes) or '-'}")
+    unchecked = sum(rule["category"] == 2 and rule["check"]["by"] == "none" for rule in rules)
+    print(f"static, but not checkable from OPL: {unchecked}")
+    needs = [rule["id"] for rule in rules if rule["check"].get("needs")]
+    print(f"need data outside OPL {len(needs)}: {', '.join(needs) or '-'}")
+    implicit = [rule["id"] for rule in rules if rule["strength"] == "implicit"]
+    print(f"requirements without shall {len(implicit)}: {', '.join(implicit) or '-'}")
+    print(f"findings about the norm in the whole catalogue {findings}")
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    arguments = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    arguments.add_argument("clause", nargs="?", default="")
+    arguments.add_argument("--iso", type=Path, default=ISO_PAGES, help="folder with the text of the norm")
+    options = arguments.parse_args()
+    if not any(options.iso.glob("s*.txt")):
+        print(f"the text of ISO 19450 is not available ({options.iso}), coverage not checked (give its folder by "
+              "--iso or OPM_ISO_PAGES)")
+        return 0
+    data = yaml.safe_load((HERE / "pravidla.yaml").read_text(encoding="utf-8"))
+    norm = count_norm(options.iso)
+    catalogue = count_catalogue(data["rules"])
+
+    def wanted(clause: str) -> bool:
+        return not options.clause or f"{clause}.".startswith(f"{options.clause}.")
+
+    clauses = sorted(filter(wanted, set(norm) | set(catalogue)), key=clause_order)
+    if not options.clause:
+        print_summary(norm, catalogue, clauses)
+        return 0
+    all_ok = print_clauses(norm, catalogue, clauses)
+    print_rules([rule for rule in data["rules"] if wanted(str(rule["iso"]))], len(data.get("findings", [])))
+    return 0 if all_ok else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -1,46 +1,41 @@
-"""How much of the OPCloud reference models (testy/reference, verified in OPCloud) the grammar reads.
+"""Kolik vět z modelů OPCloudu (testy/reference) gramatika přečte
 
-Usage (in the repository root): python testy/pokryti_referenci.py [--chyby]
+Použití:
+python testy/pokryti_referenci.py [--chyby]         --chyby = vypíše nečitelné věty
 """
-from __future__ import annotations
 
+from __future__ import annotations
 import sys
 import time
 from collections import Counter
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from opmvalid import parser  # noqa: E402
-
-REFERENCE = ROOT / "testy" / "reference"   # OPCloud reference models
+from spolecne import REFERENCES
+from opmvalid import parser
 
 
-def main(argv: list[str]) -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
-    kinds, dialects, errors, total = Counter(), Counter(), [], 0
-    t0 = time.perf_counter()
-    for f in sorted(REFERENCE.glob("case*.opl")):
-        doc = parser.read(f.read_text(encoding="utf-8"))
-        for s in doc.sentences:
+def main() -> int:
+    kinds = Counter()
+    dialects = Counter()
+    unreadable = []
+    total = 0
+    start = time.perf_counter()
+    for file in REFERENCES:
+        for sentence in parser.read(file.read_text(encoding="utf-8")).sentences:
             total += 1
-            if s.ok:
-                node = s.tree.children[0]
-                kinds[str(node.data)] += 1
-                for d in s.dialect:
-                    dialects[d] += 1
+            if sentence.ok:
+                kinds[str(sentence.tree.children[0].data)] += 1
+                dialects.update(sentence.dialect)
             else:
-                errors.append((f.name, s))
-    dt = time.perf_counter() - t0
-    print(f"vět {total}, přečteno {total - len(errors)} ({100 * (total - len(errors)) / total:.1f} %), "
-          f"nečitelných {len(errors)}, čas {dt:.1f} s ({1000 * dt / total:.0f} ms na větu)")
-    print("dialekt:", dict(dialects))
-    print("druhy vět:", ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
-    if "--chyby" in argv:
-        for name, s in errors:
-            print(f"  {name}:{s.line} col {s.error['column']}: {s.text[:100]}")
-    return 0 if not errors else 1
+                unreadable.append(f"{file.name}:{sentence.line} col {sentence.error['column']}: {sentence.text[:100]}")
+    seconds = time.perf_counter() - start
+    print(f"kinds: {', '.join(f'{kind} {count}' for kind, count in kinds.most_common())}")
+    print(f"dialect: {', '.join(f'{dialect} {count}' for dialect, count in dialects.most_common())}")
+    if "--chyby" in sys.argv:
+        for line in unreadable:
+            print(f"  {line}")
+    print(f"sentences {total}, read {total - len(unreadable)}, unreadable {len(unreadable)}, {seconds:.1f} s "
+          f"({1000 * seconds / total:.0f} ms per sentence)")
+    return 1 if unreadable else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
